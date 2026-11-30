@@ -1,1 +1,1 @@
-{"model": "text-embedding-3-small", "n_api_calls": 0, "n_chunks": 1397, "n_embedded": 0, "n_reused": 1274, "n_unique_texts": 1274, "prompt_tokens": 0}
+{"model": "text-embedding-3-small", "n_api_calls": 1, "n_chunks": 1328, "n_embedded": 54, "n_reused": 1145, "n_unique_texts": 1199, "prompt_tokens": 12282}

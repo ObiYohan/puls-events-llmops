@@ -50,19 +50,19 @@ stages:
     outs:
     - path: data/raw/events.json
       hash: md5
-      md5: e285f1ebfb20bd3b48a24b45c5a934f9
-      size: 4144256
+      md5: a744853b455a8d36b9d08fd0ef1a9c37
+      size: 3982291
     - path: metrics/ingest.json
       hash: md5
-      md5: 5824e949ac7da784d69de870d5b4e9c8
+      md5: 67ffbf2895a93d5281f6fffc8e85b783
       size: 202
   chunk:
     cmd: python -m src.pipeline.chunk
     deps:
     - path: data/raw/events.json
       hash: md5
-      md5: e285f1ebfb20bd3b48a24b45c5a934f9
-      size: 4144256
+      md5: a744853b455a8d36b9d08fd0ef1a9c37
+      size: 3982291
     - path: src/pipeline/chunk.py
       hash: md5
       md5: 8ca1b73614035781420110d2e193112d
@@ -88,19 +88,19 @@ stages:
     outs:
     - path: data/processed/chunks.json
       hash: md5
-      md5: 0bd8bddce1691b8f5e1bb3717893d162
-      size: 2790785
+      md5: 8d5f74380831c77b2a0146d3e4c6688e
+      size: 2622075
     - path: metrics/chunk.json
       hash: md5
-      md5: b6f8c9fc47e8d73c1a80351ce6ff1c30
+      md5: 860201a245a93fb525559f6e1b66d349
       size: 170
   embed:
     cmd: python -m src.pipeline.embed
     deps:
     - path: data/processed/chunks.json
       hash: md5
-      md5: 0bd8bddce1691b8f5e1bb3717893d162
-      size: 2790785
+      md5: 8d5f74380831c77b2a0146d3e4c6688e
+      size: 2622075
     - path: src/llm.py
       hash: md5
       md5: af8084b7c947fcad5670f7883a34b1b2
@@ -125,24 +125,24 @@ stages:
     outs:
     - path: data/processed/embeddings
       hash: md5
-      md5: 50cea98efedc741c9e508d452cecf69e.dir
-      size: 7914283
+      md5: 51144a6a4bceda40c7bed0cc026c58e2.dir
+      size: 7448383
       nfiles: 3
     - path: metrics/embed.json
       hash: md5
-      md5: 2c00608da5dd1daa08bf7bfe3a43f5a6
-      size: 150
+      md5: 1507b1fbe559eb5dd26ab44bc927e61c
+      size: 155
   build_index:
     cmd: python -m src.pipeline.build_index
     deps:
     - path: data/processed/chunks.json
       hash: md5
-      md5: 0bd8bddce1691b8f5e1bb3717893d162
-      size: 2790785
+      md5: 8d5f74380831c77b2a0146d3e4c6688e
+      size: 2622075
     - path: data/processed/embeddings
       hash: md5
-      md5: 50cea98efedc741c9e508d452cecf69e.dir
-      size: 7914283
+      md5: 51144a6a4bceda40c7bed0cc026c58e2.dir
+      size: 7448383
       nfiles: 3
     - path: src/pipeline/build_index.py
       hash: md5
@@ -162,20 +162,20 @@ stages:
     outs:
     - path: data/processed/index
       hash: md5
-      md5: 6770b91a0f5d9b3353d5d1d3add39ce3.dir
-      size: 10174210
+      md5: 32837fdcaa1ff015c15f144888814466.dir
+      size: 9656075
       nfiles: 3
     - path: metrics/build_index.json
       hash: md5
-      md5: 5ea11d393d67a0262fd8809600539f23
+      md5: 2421e60aea9a542b27e4c4b629cb5f52
       size: 95
   evaluate:
     cmd: python -m src.pipeline.evaluate
     deps:
     - path: data/processed/index
       hash: md5
-      md5: 6770b91a0f5d9b3353d5d1d3add39ce3.dir
-      size: 10174210
+      md5: 32837fdcaa1ff015c15f144888814466.dir
+      size: 9656075
       nfiles: 3
     - path: src/chatbot.py
       hash: md5
@@ -221,28 +221,28 @@ stages:
     outs:
     - path: data/eval/cases.json
       hash: md5
-      md5: 154d6cb253d0921ceb3954ef868af3b7
-      size: 227195
+      md5: f6f65bc0b7fe4b52098d00a5daeb4452
+      size: 220297
     - path: metrics/evaluate.json
       hash: md5
-      md5: b4955a57538a1ec3fc7fa386296492b4
-      size: 691
+      md5: 9a3c8f7a139cdbc0100f223d73f5b2b5
+      size: 688
   promote:
     cmd: python -m src.pipeline.promote
     deps:
     - path: data/eval/cases.json
       hash: md5
-      md5: 154d6cb253d0921ceb3954ef868af3b7
-      size: 227195
+      md5: f6f65bc0b7fe4b52098d00a5daeb4452
+      size: 220297
     - path: data/processed/index
       hash: md5
-      md5: 6770b91a0f5d9b3353d5d1d3add39ce3.dir
-      size: 10174210
+      md5: 32837fdcaa1ff015c15f144888814466.dir
+      size: 9656075
       nfiles: 3
     - path: metrics/evaluate.json
       hash: md5
-      md5: b4955a57538a1ec3fc7fa386296492b4
-      size: 691
+      md5: 9a3c8f7a139cdbc0100f223d73f5b2b5
+      size: 688
     - path: src/pipeline/promote.py
       hash: md5
       md5: 78eb798f866d415241282b52a0198441
@@ -273,5 +273,5 @@ stages:
     outs:
     - path: metrics/promotion.json
       hash: md5
-      md5: 9b978009dc3b25267f31c047efb88de1
-      size: 300
+      md5: 47e011026d2d5a098ec1ef69c7223d8d
+      size: 247
