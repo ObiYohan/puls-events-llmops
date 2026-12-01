@@ -24,6 +24,10 @@ mlartifacts/
 # Notebooks : exploration uniquement
 *.ipynb
 
+# Notes de recherche et rapports de travail (hors livrable)
+reports/
+research_notes/
+
 # Tests et évaluation
 .pytest_cache/
 .coverage
