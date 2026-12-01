@@ -8,6 +8,10 @@ Sécurité : clé d'administration sans valeur par défaut (``ADMIN_API_KEY`` ;
 absente → endpoints protégés désactivés), CORS limité aux origines de
 ``ALLOWED_ORIGINS``, erreurs 500 génériques (le détail part dans les logs),
 question jamais journalisée en clair (hash et longueur seulement).
+
+Surveillance (B5) : chaque question réussie est réduite à des variables
+pseudonymisées (thème, filtres, distances…) envoyées par lots à MLflow
+(``src/monitoring/query_log.py``) pour la détection de dérive des requêtes.
 """
 
 import hashlib
@@ -28,6 +32,8 @@ sys.path.append(os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 from src.chatbot import EventChatbot  # noqa: E402
 from src.config import get_params, get_secret  # noqa: E402
 from src.logging_utils import setup_logging  # noqa: E402
+from src.monitoring.features import query_features  # noqa: E402
+from src.monitoring.query_log import QueryLog  # noqa: E402
 from src.serving import ServedIndex, load_served_index  # noqa: E402
 
 logger = logging.getLogger("api")
@@ -39,6 +45,7 @@ GENERIC_ERROR = "Erreur interne : réessayez plus tard."
 
 chatbot_instance: EventChatbot | None = None
 served_index: ServedIndex | None = None
+query_log: QueryLog | None = None
 
 api_key_header = APIKeyHeader(name="X-API-Key", auto_error=False)
 
@@ -69,14 +76,17 @@ def load_chatbot() -> tuple[EventChatbot, ServedIndex]:
 
 @asynccontextmanager
 async def lifespan(app: FastAPI):
-    global chatbot_instance, served_index
+    global chatbot_instance, served_index, query_log
     setup_logging()
+    query_log = QueryLog(get_params())
     try:
         chatbot_instance, served_index = load_chatbot()
     except Exception:
         logger.exception("chatbot_load_failed")
         chatbot_instance, served_index = None, None
     yield
+    # Arrêt (mise en veille du conteneur comprise) : envoi du dernier lot de questions.
+    query_log.flush()
     chatbot_instance, served_index = None, None
 
 
@@ -190,16 +200,29 @@ def ask(request: QueryRequest):
         logger.exception("ask_failed", extra={"question_hash": question_hash, "index_version": _version()})
         raise HTTPException(status_code=500, detail=GENERIC_ERROR)
 
+    latency_ms = round((time.perf_counter() - started) * 1000)
     logger.info("ask_done", extra={
         "question_hash": question_hash,
         "question_length": len(request.query),
-        "latency_ms": round((time.perf_counter() - started) * 1000),
+        "latency_ms": latency_ms,
         "n_sources": len(result["sources"]),
         "index_version": _version(),
     })
+    record_query(request.query, result, latency_ms)
     return QueryResponse(
         response=result["response"], sources=sources, query=request.query, k=request.k, index_version=_version()
     )
+
+
+def record_query(query: str, result: dict, latency_ms: int) -> None:
+    """Journalise les variables pseudonymisées de la question ; ne fait jamais échouer /ask."""
+    if query_log is None:
+        return
+    try:
+        features = query_features(query, result, get_params().monitoring.themes, latency_ms, _version())
+        query_log.record(features)
+    except Exception:
+        logger.exception("query_log_failed")
 
 
 @app.post("/reload", response_model=ReloadResponse, tags=["System"])

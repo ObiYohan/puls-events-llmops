@@ -50,3 +50,32 @@ def test_run_without_outputs_prints_header(isolated_params, monkeypatch, capsys)
     monkeypatch.delenv("GITHUB_STEP_SUMMARY", raising=False)
     summary.run()
     assert "Pipeline RAG" in capsys.readouterr().out
+
+
+# --- Dérive (B5) -------------------------------------------------------------------
+
+CORPUS_DRIFT = {"status": "ok", "reference_date": "2026-11-27", "snapshot_date": "2026-11-30",
+                "n_new_events": 70, "n_removed_events": 121, "drifted_columns": ["city"], "n_drifted_columns": 1}
+QUERY_DRIFT = {"status": "drift", "n_current": 40, "drifted_columns": ["corpus_distance", "theme"],
+               "n_drifted_columns": 2, "out_of_domain_rate": 0.25, "no_result_rate": 0.05,
+               "under_served_themes": ["musique"]}
+
+
+def test_render_drift_sections():
+    text = summary.render(None, None, None, get_params().evaluation.thresholds, CORPUS_DRIFT, QUERY_DRIFT)
+    assert "2026-11-27 → 2026-11-30" in text and "stable (dérive isolée : city)" in text
+    assert "70 nouveaux, 121 retirés" in text
+    assert "**dérive** (2 colonne(s) : corpus_distance, theme)" in text
+    assert "hors sujet 25%" in text and "rares dans le corpus : musique" in text
+
+
+def test_render_drift_without_data():
+    corpus = {"status": "no_reference", "n_current": 1216}
+    queries = {"status": "insufficient_data", "n_current": 3, "min_queries": 20}
+    text = summary.render(None, None, None, get_params().evaluation.thresholds, corpus, queries)
+    assert "première collecte (1216 événements)" in text and "3 question(s) reçue(s), minimum 20" in text
+
+
+def test_drift_warnings_only_for_drift():
+    assert summary.drift_warnings(CORPUS_DRIFT, QUERY_DRIFT) == ["Dérive des requêtes : corpus_distance, theme"]
+    assert summary.drift_warnings(None, None) == []

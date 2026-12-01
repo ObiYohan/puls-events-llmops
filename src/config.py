@@ -40,6 +40,12 @@ class PathsParams(_Section):
     system_prompt: Path
     promotion_report: Path
     served_index_dir: Path
+    corpus_reference: Path
+    corpus_drift_report: Path
+    corpus_drift_metrics: Path
+    query_log_dir: Path
+    query_drift_report: Path
+    query_drift_metrics: Path
 
     @field_validator("*")
     @classmethod
@@ -141,6 +147,40 @@ class MlflowParams(_Section):
     champion_alias: str = Field(min_length=1)
 
 
+class QueryLogParams(_Section):
+    flush_every: int = Field(ge=1)
+    max_buffer: int = Field(ge=1)
+
+    @model_validator(mode="after")
+    def _check_buffer(self) -> "QueryLogParams":
+        if self.max_buffer < self.flush_every:
+            raise ValueError("query_log.max_buffer doit être au moins égal à flush_every")
+        return self
+
+
+class QueryDriftParams(_Section):
+    window_days: int = Field(ge=1)
+    min_queries: int = Field(ge=1)
+    environments: list[str] = Field(min_length=1)
+    out_of_domain_distance: float = Field(gt=0, le=2)
+
+
+class MonitoringParams(_Section):
+    experiment: str = Field(min_length=1)
+    drift_share: float = Field(gt=0, le=1)
+    query_log: QueryLogParams
+    query_drift: QueryDriftParams
+    themes: dict[str, list[str]] = Field(min_length=1)
+
+    @field_validator("themes")
+    @classmethod
+    def _check_themes(cls, themes: dict[str, list[str]]) -> dict[str, list[str]]:
+        empty = [name for name, terms in themes.items() if not terms]
+        if empty:
+            raise ValueError(f"thèmes sans terme : {empty}")
+        return themes
+
+
 class ModelPrice(_Section):
     """Prix en $ par million de tokens."""
     input: float = Field(ge=0)
@@ -157,6 +197,7 @@ class Params(_Section):
     evaluation: EvaluationParams
     promotion: PromotionParams
     mlflow: MlflowParams
+    monitoring: MonitoringParams
     pricing: dict[str, ModelPrice]
 
     @model_validator(mode="after")

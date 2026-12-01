@@ -109,6 +109,37 @@ def test_ask_logs_hash_but_never_the_question(client, monkeypatch, caplog):
     assert "Jeanne" not in caplog.text
 
 
+class RecordingLog:
+    def __init__(self, fail=False):
+        self.records, self.fail = [], fail
+
+    def record(self, features):
+        if self.fail:
+            raise OSError("disque plein")
+        self.records.append(features)
+
+
+def test_ask_records_pseudonymised_features_for_drift(client, monkeypatch):
+    install(monkeypatch)
+    log = RecordingLog()
+    monkeypatch.setattr(main_api, "query_log", log)
+
+    client.post("/ask", json={"query": "Un concert de jazz pour Jeanne Dupont ?"})
+
+    [features] = log.records
+    assert "Jeanne" not in str(features)
+    assert features["theme"] == "musique" and features["n_results"] == 1
+    assert features["top_distance"] == 0.12 and features["index_version"] == "2"
+    assert features["latency_ms"] >= 0
+
+
+def test_ask_still_answers_when_query_log_fails(client, monkeypatch):
+    install(monkeypatch)
+    monkeypatch.setattr(main_api, "query_log", RecordingLog(fail=True))
+    response = client.post("/ask", json={"query": "Un concert ?"})
+    assert response.status_code == 200 and response.json()["response"] == "Voici un concert."
+
+
 def test_ask_error_is_generic(client, monkeypatch):
     install(monkeypatch, chatbot=FakeChatbot(fail=True))
     response = client.post("/ask", json={"query": "Un concert ?"})

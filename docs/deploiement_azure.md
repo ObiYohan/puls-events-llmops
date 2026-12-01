@@ -100,3 +100,10 @@ $URL = "https://" + (az containerapp show -n $APP -g $RG --query properties.conf
 curl.exe -s "$URL/health"          # premier appel ≈ 30 s si l'application était à l'arrêt
 az containerapp logs show -n $APP -g $RG --tail 20
 ```
+
+**Surveillance des questions (B5).** Les journaux de l'application ne sont pas conservés
+(`--logs-destination none`). L'API envoie donc elle-même les variables pseudonymisées
+des questions (ni texte, ni hash) dans MLflow : expérience `puls-events-monitoring`, runs
+`queries-<date>` avec le tag `environment=azure`. Un lot part toutes les 20 questions et
+à la mise en veille du conteneur. Aucun réglage Azure n'est nécessaire : `CONTAINER_APP_NAME`,
+défini par Container Apps, distingue ces questions de celles d'une API lancée en local.

@@ -17,6 +17,28 @@ stages:
     # contenu n'a pas changé, le hash est identique et la suite n'est pas relancée.
     always_changed: true
 
+  corpus_drift:
+    # Dérive du corpus (Evidently) face à la collecte précédente ; aucun appel payant.
+    cmd: python -m src.monitoring.corpus_drift
+    deps:
+      - src/monitoring/corpus_drift.py
+      - src/monitoring/drift.py
+      - src/monitoring/features.py
+      - ${paths.raw_events}
+      - ${paths.ingest_metrics}
+    params:
+      - monitoring.drift_share
+      - monitoring.themes
+    outs:
+      # Variables des deux dernières collectes : la référence de la prochaine exécution.
+      - ${paths.corpus_reference}:
+          persist: true
+      - ${paths.corpus_drift_report}:
+          cache: false
+    metrics:
+      - ${paths.corpus_drift_metrics}:
+          cache: false
+
   chunk:
     cmd: python -m src.pipeline.chunk
     deps:
@@ -86,6 +108,30 @@ stages:
       # Scores moyens, seuils, validité et tokens consommés (génération + juge).
       - ${paths.eval_metrics}:
           cache: false
+
+  query_drift:
+    # Dérive des questions reçues par l'API (lots MLflow) face au jeu de référence,
+    # et thèmes demandés face au corpus. Les questions arrivent en continu : l'étape
+    # est toujours relancée. Coût : ≈ 24 embeddings (recherche seule, sans génération).
+    cmd: python -m src.monitoring.query_drift
+    deps:
+      - src/monitoring/query_drift.py
+      - src/monitoring/drift.py
+      - src/monitoring/features.py
+      - src/chatbot.py
+      - ${paths.index_dir}
+      - ${paths.reference_set}
+      - ${paths.corpus_reference}
+    params:
+      - monitoring
+      - retrieval
+    outs:
+      - ${paths.query_drift_report}:
+          cache: false
+    metrics:
+      - ${paths.query_drift_metrics}:
+          cache: false
+    always_changed: true
 
   promote:
     # Aucun appel payant : run MLflow (DagsHub) + décision + alias « champion ».

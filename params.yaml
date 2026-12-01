@@ -17,6 +17,12 @@ paths:                         # relatifs à la racine du projet
   system_prompt: src/prompts/system_prompt.txt  # prompt de génération (hash loggé dans MLflow)
   promotion_report: metrics/promotion.json
   served_index_dir: data/served/index  # index champion téléchargé par l'API au démarrage
+  corpus_reference: data/monitoring/corpus_reference.json  # variables de la collecte précédente
+  corpus_drift_report: data/monitoring/corpus_drift.html
+  corpus_drift_metrics: metrics/corpus_drift.json
+  query_log_dir: data/monitoring/queries  # variables des questions reçues par l'API (JSONL par jour)
+  query_drift_report: data/monitoring/query_drift.html
+  query_drift_metrics: metrics/query_drift.json
 
 ingest:
   # Jeu public « evenements-publics-openagenda » sur OpenDataSoft (sans clé d'API)
@@ -114,6 +120,39 @@ mlflow:                        # serveur MLflow : variables MLFLOW_TRACKING_* (.
   experiment: puls-events-rag
   registered_model: puls-events-rag
   champion_alias: champion
+
+monitoring:                    # dérive du corpus et des requêtes (Evidently)
+  experiment: puls-events-monitoring  # expérience MLflow : rapports et journaux de questions
+  # Dérive globale si au moins cette part des colonnes dérive. Tests par colonne :
+  # choix par défaut d'Evidently (K-S / chi² sous 1 000 lignes, sinon Wasserstein / Jensen-Shannon).
+  drift_share: 0.5
+  query_log:                   # questions reçues par l'API (variables pseudonymisées, jamais le texte)
+    flush_every: 20            # envoi d'un lot à MLflow toutes les N questions (et à l'arrêt de l'API)
+    max_buffer: 1000           # au-delà (MLflow injoignable), les plus anciennes sont abandonnées
+  query_drift:
+    window_days: 7             # questions des N derniers jours comparées au jeu de référence
+    min_queries: 20            # en dessous, pas de test statistique (« données insuffisantes »)
+    environments: [azure]      # journaux pris en compte (« local » : API lancée sur un poste)
+    # Distance L2 au plus proche chunk du corpus au-delà de laquelle une question
+    # est jugée hors sujet (embeddings normés : 0 = identique, √2 ≈ 1,41 = sans rapport).
+    # Calibré le 01/12/2026 : 24 questions de référence entre 0,64 et 1,04 ; questions
+    # hors sujet (recette, météo, mot de passe, dentiste…) entre 1,12 et 1,48.
+    out_of_domain_distance: 1.10
+  # Thèmes (corpus et questions) : premier thème dont un terme apparaît (mot entier,
+  # accents ignorés, pluriel accepté), sinon « autre ». Calibré le 01/12/2026 : 7,6 %
+  # des 1 216 événements en « autre ».
+  themes:
+    emploi: [emploi, recrutement, recruter, metier, formation, alternance, job, candidature, cv, orientation, insertion, entreprise, entrepreneur, entreprendre, "demandeur d'emploi", "france travail", retraite, "silver economie", forum, vae]
+    musique: [concert, musique, musical, musicien, jazz, rap, rock, electro, pop, "hip hop", chorale, chant, orchestre, opera, dj, chanson, recital, piano, guitare, blues, classique, album, conservatoire]
+    spectacle: [theatre, spectacle, danse, dansant, cirque, humour, humoriste, conte, conteur, conteuse, marionnette, comedie, "one man show", ballet, impro, improvisation, clown, cabaret]
+    cinema: [cinema, film, projection, "court metrage", documentaire, cine]
+    exposition: [exposition, expo, musee, galerie, vernissage, "art contemporain", peinture, photographie, photographique, photographe, photo, sculpture, artiste, oeuvre, collection, installation]
+    patrimoine: [visite, patrimoine, monument, chateau, histoire, historique, guidee, architecture, archeologie, abbaye, eglise]
+    nature: [randonnee, rando, balade, "plein air", nature, jardin, foret, "sortie nature", velo, montagne, ornithologie, botanique, environnement]
+    sport: [sport, sportif, course, trail, run, yoga, fitness, football, futsal, tennis, natation, escalade, ski, championnat, challenge, boccia]
+    atelier: [atelier, initiation, cours, jeu, ludique, creatif, bricolage, numerique, ordinateur, scrapbooking]
+    lecture: [conference, debat, lecture, livre, bibliotheque, mediatheque, "table ronde", colloque, dedicace, auteur, ecrivain, poesie, rencontre]
+    fete: [fete, festival, marche, salon, brocante, "vide-grenier", foire, apero, soiree, celibataires, noel, carnaval, bal, degustation, repas, restaurant]
 
 pricing:                       # $ par million de tokens (Azure, Global Standard), pour le coût des runs
   # Vérifiés le 27/11/2026 (Azure Retail Prices) sauf gpt-5-mini : tarif public

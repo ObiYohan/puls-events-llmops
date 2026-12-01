@@ -1,7 +1,8 @@
 name: Pipeline RAG
 
 # Réindexation hebdomadaire (B1) : collecte → chunks → embeddings → index
-# → évaluation → promotion du champion (B3, B4). Les étapes dont les entrées
+# → évaluation → promotion du champion (B3, B4), et dérive du corpus et des
+# questions reçues par l'API (B5, avertissement si dérive). Les étapes dont les entrées
 # n'ont pas changé sont sautées par DVC : aucune dépense si le corpus est stable.
 on:
   schedule:
@@ -76,7 +77,8 @@ jobs:
           EVALUATE: ${{ inputs.evaluate }}
         run: |
           if [ "$EVENT" = "workflow_dispatch" ] && [ "$EVALUATE" = "false" ]; then
-            uv run dvc repro build_index
+            # Index et surveillance de la dérive seulement (≈ 0 $) : ni évaluation, ni promotion.
+            uv run dvc repro build_index corpus_drift query_drift
           else
             uv run dvc repro
           fi

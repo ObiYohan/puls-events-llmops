@@ -179,8 +179,8 @@ stages:
       nfiles: 3
     - path: src/chatbot.py
       hash: md5
-      md5: 2ffafbb34d0bafb0f40a5d43f835ce05
-      size: 23645
+      md5: d48507f3dbf12371b3bd74ceb9330d15
+      size: 24315
     - path: src/llm.py
       hash: md5
       md5: af8084b7c947fcad5670f7883a34b1b2
@@ -275,3 +275,448 @@ stages:
       hash: md5
       md5: 47e011026d2d5a098ec1ef69c7223d8d
       size: 247
+  corpus_drift:
+    cmd: python -m src.monitoring.corpus_drift
+    deps:
+    - path: data/raw/events.json
+      hash: md5
+      md5: a744853b455a8d36b9d08fd0ef1a9c37
+      size: 3982291
+    - path: metrics/ingest.json
+      hash: md5
+      md5: 67ffbf2895a93d5281f6fffc8e85b783
+      size: 202
+    - path: src/monitoring/corpus_drift.py
+      hash: md5
+      md5: d5c33bf3801792954162fb33f3a6b97f
+      size: 4288
+    - path: src/monitoring/drift.py
+      hash: md5
+      md5: d38257767815d4016cbd7b9b33f91548
+      size: 4934
+    - path: src/monitoring/features.py
+      hash: md5
+      md5: 9ad28859f2e70cb5ce25b18bcbd6db69
+      size: 5272
+    params:
+      params.yaml:
+        monitoring.drift_share: 0.5
+        monitoring.themes:
+          emploi:
+          - emploi
+          - recrutement
+          - recruter
+          - metier
+          - formation
+          - alternance
+          - job
+          - candidature
+          - cv
+          - orientation
+          - insertion
+          - entreprise
+          - entrepreneur
+          - entreprendre
+          - demandeur d'emploi
+          - france travail
+          - retraite
+          - silver economie
+          - forum
+          - vae
+          musique:
+          - concert
+          - musique
+          - musical
+          - musicien
+          - jazz
+          - rap
+          - rock
+          - electro
+          - pop
+          - hip hop
+          - chorale
+          - chant
+          - orchestre
+          - opera
+          - dj
+          - chanson
+          - recital
+          - piano
+          - guitare
+          - blues
+          - classique
+          - album
+          - conservatoire
+          spectacle:
+          - theatre
+          - spectacle
+          - danse
+          - dansant
+          - cirque
+          - humour
+          - humoriste
+          - conte
+          - conteur
+          - conteuse
+          - marionnette
+          - comedie
+          - one man show
+          - ballet
+          - impro
+          - improvisation
+          - clown
+          - cabaret
+          cinema:
+          - cinema
+          - film
+          - projection
+          - court metrage
+          - documentaire
+          - cine
+          exposition:
+          - exposition
+          - expo
+          - musee
+          - galerie
+          - vernissage
+          - art contemporain
+          - peinture
+          - photographie
+          - photographique
+          - photographe
+          - photo
+          - sculpture
+          - artiste
+          - oeuvre
+          - collection
+          - installation
+          patrimoine:
+          - visite
+          - patrimoine
+          - monument
+          - chateau
+          - histoire
+          - historique
+          - guidee
+          - architecture
+          - archeologie
+          - abbaye
+          - eglise
+          nature:
+          - randonnee
+          - rando
+          - balade
+          - plein air
+          - nature
+          - jardin
+          - foret
+          - sortie nature
+          - velo
+          - montagne
+          - ornithologie
+          - botanique
+          - environnement
+          sport:
+          - sport
+          - sportif
+          - course
+          - trail
+          - run
+          - yoga
+          - fitness
+          - football
+          - futsal
+          - tennis
+          - natation
+          - escalade
+          - ski
+          - championnat
+          - challenge
+          - boccia
+          atelier:
+          - atelier
+          - initiation
+          - cours
+          - jeu
+          - ludique
+          - creatif
+          - bricolage
+          - numerique
+          - ordinateur
+          - scrapbooking
+          lecture:
+          - conference
+          - debat
+          - lecture
+          - livre
+          - bibliotheque
+          - mediatheque
+          - table ronde
+          - colloque
+          - dedicace
+          - auteur
+          - ecrivain
+          - poesie
+          - rencontre
+          fete:
+          - fete
+          - festival
+          - marche
+          - salon
+          - brocante
+          - vide-grenier
+          - foire
+          - apero
+          - soiree
+          - celibataires
+          - noel
+          - carnaval
+          - bal
+          - degustation
+          - repas
+          - restaurant
+    outs:
+    - path: data/monitoring/corpus_drift.html
+      hash: md5
+      md5: 602931273ce3cec1f97a456c2af05410
+      size: 4047451
+    - path: data/monitoring/corpus_reference.json
+      hash: md5
+      md5: 2c226638ea1c081afe061a7056eeac91
+      size: 519878
+    - path: metrics/corpus_drift.json
+      hash: md5
+      md5: 1cd1cfa366b727be77ba71ef0d1bef88
+      size: 1638
+  query_drift:
+    cmd: python -m src.monitoring.query_drift
+    deps:
+    - path: data/monitoring/corpus_reference.json
+      hash: md5
+      md5: 2c226638ea1c081afe061a7056eeac91
+      size: 519878
+    - path: data/processed/index
+      hash: md5
+      md5: 32837fdcaa1ff015c15f144888814466.dir
+      size: 9656075
+      nfiles: 3
+    - path: src/chatbot.py
+      hash: md5
+      md5: d48507f3dbf12371b3bd74ceb9330d15
+      size: 24315
+    - path: src/monitoring/drift.py
+      hash: md5
+      md5: d38257767815d4016cbd7b9b33f91548
+      size: 4934
+    - path: src/monitoring/features.py
+      hash: md5
+      md5: 9ad28859f2e70cb5ce25b18bcbd6db69
+      size: 5272
+    - path: src/monitoring/query_drift.py
+      hash: md5
+      md5: f6b34385927cb0554cc48929520f4e72
+      size: 9417
+    - path: tests/eval/reference_set.json
+      hash: md5
+      md5: bb2174d33f3d73307088d0a70b5a3668
+      size: 7722
+    params:
+      params.yaml:
+        monitoring:
+          experiment: puls-events-monitoring
+          drift_share: 0.5
+          query_log:
+            flush_every: 20
+            max_buffer: 1000
+          query_drift:
+            window_days: 7
+            min_queries: 20
+            environments:
+            - azure
+            out_of_domain_distance: 1.1
+          themes:
+            emploi:
+            - emploi
+            - recrutement
+            - recruter
+            - metier
+            - formation
+            - alternance
+            - job
+            - candidature
+            - cv
+            - orientation
+            - insertion
+            - entreprise
+            - entrepreneur
+            - entreprendre
+            - demandeur d'emploi
+            - france travail
+            - retraite
+            - silver economie
+            - forum
+            - vae
+            musique:
+            - concert
+            - musique
+            - musical
+            - musicien
+            - jazz
+            - rap
+            - rock
+            - electro
+            - pop
+            - hip hop
+            - chorale
+            - chant
+            - orchestre
+            - opera
+            - dj
+            - chanson
+            - recital
+            - piano
+            - guitare
+            - blues
+            - classique
+            - album
+            - conservatoire
+            spectacle:
+            - theatre
+            - spectacle
+            - danse
+            - dansant
+            - cirque
+            - humour
+            - humoriste
+            - conte
+            - conteur
+            - conteuse
+            - marionnette
+            - comedie
+            - one man show
+            - ballet
+            - impro
+            - improvisation
+            - clown
+            - cabaret
+            cinema:
+            - cinema
+            - film
+            - projection
+            - court metrage
+            - documentaire
+            - cine
+            exposition:
+            - exposition
+            - expo
+            - musee
+            - galerie
+            - vernissage
+            - art contemporain
+            - peinture
+            - photographie
+            - photographique
+            - photographe
+            - photo
+            - sculpture
+            - artiste
+            - oeuvre
+            - collection
+            - installation
+            patrimoine:
+            - visite
+            - patrimoine
+            - monument
+            - chateau
+            - histoire
+            - historique
+            - guidee
+            - architecture
+            - archeologie
+            - abbaye
+            - eglise
+            nature:
+            - randonnee
+            - rando
+            - balade
+            - plein air
+            - nature
+            - jardin
+            - foret
+            - sortie nature
+            - velo
+            - montagne
+            - ornithologie
+            - botanique
+            - environnement
+            sport:
+            - sport
+            - sportif
+            - course
+            - trail
+            - run
+            - yoga
+            - fitness
+            - football
+            - futsal
+            - tennis
+            - natation
+            - escalade
+            - ski
+            - championnat
+            - challenge
+            - boccia
+            atelier:
+            - atelier
+            - initiation
+            - cours
+            - jeu
+            - ludique
+            - creatif
+            - bricolage
+            - numerique
+            - ordinateur
+            - scrapbooking
+            lecture:
+            - conference
+            - debat
+            - lecture
+            - livre
+            - bibliotheque
+            - mediatheque
+            - table ronde
+            - colloque
+            - dedicace
+            - auteur
+            - ecrivain
+            - poesie
+            - rencontre
+            fete:
+            - fete
+            - festival
+            - marche
+            - salon
+            - brocante
+            - vide-grenier
+            - foire
+            - apero
+            - soiree
+            - celibataires
+            - noel
+            - carnaval
+            - bal
+            - degustation
+            - repas
+            - restaurant
+        retrieval:
+          k: 5
+          candidate_factor: 10
+    outs:
+    - path: data/monitoring/query_drift.html
+      hash: md5
+      md5: 03b8e9da441c2e869a071cd7563c4161
+      size: 191
+    - path: metrics/query_drift.json
+      hash: md5
+      md5: 8347288a0a4452d64eab783c4667829e
+      size: 201

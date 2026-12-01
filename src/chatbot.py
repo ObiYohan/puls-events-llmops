@@ -318,9 +318,17 @@ class EventChatbot:
 
     def search_relevant_events(self, query, k=None):
         """
-        Recherche les événements les plus pertinents.
+        Recherche les événements les plus pertinents : (chunks, distances).
 
         k : nombre d'événements distincts (défaut : retrieval.k de params.yaml).
+        """
+        result = self.retrieve(query, k=k)
+        return result["sources"], result["distances"]
+
+    def retrieve(self, query, k=None):
+        """Recherche détaillée, pour la surveillance (B5) : sources, distances,
+        filtres détectés et distance au plus proche chunk de tout le corpus
+        (``None`` si aucun événement ne passe les filtres : pas d'embedding calculé).
         """
         if k is None:
             k = self.params.retrieval.k
@@ -340,13 +348,22 @@ class EventChatbot:
         
         unique_uids = filtered_df['uid'].unique()
         logger.debug("events_after_filters", extra={"n_events": len(unique_uids)})
-        
+
+        result = {
+            "sources": pd.DataFrame(),
+            "distances": np.array([]),
+            "filters": {"temporal": temporal_filter, "location": location_filter},
+            "corpus_distance": None,
+        }
         if len(unique_uids) == 0:
-            return pd.DataFrame(), np.array([])
-        
+            return result
+
         # FIX #2 : Toujours classer sémantiquement, même après filtrage
         query_embedding = self.vectorize_query(query)
-        return self._semantic_rank(filtered_df, query_embedding, k)
+        result["sources"], result["distances"] = self._semantic_rank(filtered_df, query_embedding, k)
+        nearest, _ = self.index.search(query_embedding, 1)
+        result["corpus_distance"] = float(nearest[0][0])
+        return result
     
     def format_context(self, chunks_df):
         """Formate les chunks en contexte lisible avec métadonnées temporelles"""
@@ -457,14 +474,10 @@ class EventChatbot:
 
         La question n'est jamais journalisée en clair (CLAUDE.md, B7).
         """
-        relevant_chunks, distances = self.search_relevant_events(user_query, k=k)
-        context = self.format_context(relevant_chunks)
+        retrieval = self.retrieve(user_query, k=k)
+        context = self.format_context(retrieval["sources"])
         response = self.generate_response(user_query, context)
-        return {
-            "response": response,
-            "sources": relevant_chunks,
-            "distances": distances
-        }
+        return {"response": response, **retrieval}
 
     @staticmethod
     def print_answer(result, show_sources=True):

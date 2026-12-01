@@ -404,6 +404,52 @@ def test_chat_neither_prints_nor_logs_the_question(bot, capsys, caplog):
     assert bot.token_usage == {"embedding_tokens": 7, "prompt_tokens": 50, "completion_tokens": 5}
 
 
+def _fake_embeddings(vector):
+    from types import SimpleNamespace
+
+    return SimpleNamespace(embeddings=SimpleNamespace(create=lambda **_: SimpleNamespace(
+        data=[SimpleNamespace(embedding=vector)], usage=SimpleNamespace(prompt_tokens=3))))
+
+
+def test_retrieve_exposes_filters_and_distance_to_whole_corpus(tmp_path):
+    chunks = [iso_event("near", city="Nice"), iso_event("far", city="Vence")]
+    index_path, chunks_path = tmp_path / "idx", tmp_path / "chunks.json"
+    index = faiss.IndexFlatL2(2)
+    index.add(np.array([[1.0, 0.0], [0.0, 1.0]], dtype=np.float32))
+    faiss.write_index(index, str(index_path))
+    chunks_path.write_text(json.dumps(chunks), encoding="utf-8")
+    chatbot = EventChatbot(index_path=str(index_path), chunks_path=str(chunks_path))
+    chatbot.client = _fake_embeddings([1.0, 0.0])
+
+    # Le filtre « Vence » écarte le chunk le plus proche : la distance au corpus
+    # (tous chunks confondus) reste celle du plus proche.
+    result = chatbot.retrieve("Un concert à Vence", k=1)
+
+    assert list(result["sources"]["uid"]) == ["far"]
+    assert result["filters"] == {"temporal": None, "location": {"type": "city", "value": "Vence"}}
+    assert result["corpus_distance"] == pytest.approx(0.0)
+    assert result["distances"][0] == pytest.approx(2.0)
+
+
+def test_retrieve_without_candidate_skips_embedding(bot):
+    def fail(**_):
+        raise AssertionError("aucun embedding ne doit être calculé")
+
+    from types import SimpleNamespace
+
+    bot.client = SimpleNamespace(embeddings=SimpleNamespace(create=fail))
+    result = bot.retrieve("Que faire dans les Hautes-Alpes ?")  # seul événement : code postal 04000
+
+    assert result["sources"].empty and result["corpus_distance"] is None
+    assert result["filters"]["location"] == {"type": "department_prefix", "value": "05"}
+
+
+def test_search_relevant_events_keeps_its_signature(bot):
+    bot.client = _fake_embeddings([0.1] * DIMENSION)
+    chunks, distances = bot.search_relevant_events("Un concert")
+    assert list(chunks["uid"]) == ["e1"] and len(distances) == 1
+
+
 def test_format_context_shows_department(tmp_path):
     event = {**iso_event(), "location_department": "Vaucluse"}
     index_path, chunks_path = write_artifacts(tmp_path, [event])

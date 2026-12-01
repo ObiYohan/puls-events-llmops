@@ -1,6 +1,6 @@
 """Résumé Markdown d'une exécution du pipeline (page d'exécution GitHub Actions).
 
-Lit les métriques produites par DVC (index, évaluation, promotion) et écrit un
+Lit les métriques produites par DVC (index, évaluation, promotion, dérive) et écrit un
 tableau dans ``$GITHUB_STEP_SUMMARY`` (ou sur la sortie standard en local).
 Si la nouvelle version n'est pas promue, émet un avertissement GitHub
 (``::warning::``) : un refus n'est pas un échec du pipeline, mais il doit se voir.
@@ -22,7 +22,8 @@ def _read(path: Path) -> dict[str, Any] | None:
     return read_json(path) if Path(path).exists() else None
 
 
-def render(index: dict | None, evaluation: dict | None, promotion: dict | None, thresholds: Any) -> str:
+def render(index: dict | None, evaluation: dict | None, promotion: dict | None, thresholds: Any,
+           corpus_drift: dict | None = None, query_drift: dict | None = None) -> str:
     lines = ["## Pipeline RAG Puls-Events", ""]
     if index:
         lines += [
@@ -53,14 +54,64 @@ def render(index: dict | None, evaluation: dict | None, promotion: dict | None, 
         )
         lines += [f"**Mise en production** : {verdict}.", ""]
         lines += [f"- {reason}" for reason in promotion["reasons"]]
+        lines.append("")
+    lines += render_drift(corpus_drift, query_drift)
     return "\n".join(lines) + "\n"
+
+
+def _drift_verdict(metrics: dict) -> str:
+    if metrics["status"] == "drift":
+        return f"⚠️ **dérive** ({metrics['n_drifted_columns']} colonne(s) : {', '.join(metrics['drifted_columns'])})"
+    drifted = metrics.get("drifted_columns") or []
+    return "✅ stable" + (f" (dérive isolée : {', '.join(drifted)})" if drifted else "")
+
+
+def render_drift(corpus: dict | None, queries: dict | None) -> list[str]:
+    lines = []
+    if corpus:
+        if corpus["status"] == "no_reference":
+            lines.append(f"**Dérive du corpus** : première collecte ({corpus['n_current']} événements), rien à comparer.")
+        else:
+            lines.append(
+                f"**Dérive du corpus** ({corpus['reference_date']} → {corpus['snapshot_date']}) : "
+                f"{_drift_verdict(corpus)} ; {corpus['n_new_events']} nouveaux, "
+                f"{corpus['n_removed_events']} retirés."
+            )
+        lines.append("")
+    if queries:
+        if queries["status"] == "insufficient_data":
+            lines.append(
+                f"**Dérive des requêtes** : {queries['n_current']} question(s) reçue(s), "
+                f"minimum {queries['min_queries']} : pas de test."
+            )
+        else:
+            lines.append(
+                f"**Dérive des requêtes** ({queries['n_current']} questions vs jeu de référence) : "
+                f"{_drift_verdict(queries)} ; hors sujet {queries['out_of_domain_rate']:.0%}, "
+                f"sans résultat {queries['no_result_rate']:.0%}."
+            )
+            if queries.get("under_served_themes"):
+                lines.append(f"- Thèmes très demandés mais rares dans le corpus : {', '.join(queries['under_served_themes'])}")
+        lines.append("")
+    return lines
+
+
+def drift_warnings(corpus: dict | None, queries: dict | None) -> list[str]:
+    """Avertissements GitHub : une dérive n'arrête pas le pipeline, mais elle doit se voir."""
+    return [
+        f"Dérive {label} : {', '.join(metrics['drifted_columns'])}"
+        for label, metrics in (("du corpus", corpus), ("des requêtes", queries))
+        if metrics and metrics["status"] == "drift"
+    ]
 
 
 def run() -> str:
     params = get_params()
     paths = params.paths
     promotion = _read(paths.promotion_report)
-    text = render(_read(paths.index_metrics), _read(paths.eval_metrics), promotion, params.evaluation.thresholds)
+    corpus_drift, query_drift = _read(paths.corpus_drift_metrics), _read(paths.query_drift_metrics)
+    text = render(_read(paths.index_metrics), _read(paths.eval_metrics), promotion, params.evaluation.thresholds,
+                  corpus_drift, query_drift)
 
     target = os.environ.get("GITHUB_STEP_SUMMARY")
     if target:
@@ -68,6 +119,8 @@ def run() -> str:
             f.write(text)
         if promotion and not promotion["promote"]:
             print(f"::warning::Version non promue : {' | '.join(promotion['reasons'])}")
+        for warning in drift_warnings(corpus_drift, query_drift):
+            print(f"::warning::{warning}")
     else:
         sys.stdout.write(text)
     return text
