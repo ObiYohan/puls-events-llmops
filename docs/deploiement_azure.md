@@ -71,9 +71,14 @@ $APP_ID = az containerapp show -n $APP -g $RG --query id -o tsv
 az role assignment create --assignee-object-id $PRINCIPAL --assignee-principal-type ServicePrincipal --role Contributor --scope $APP_ID
 az identity federated-credential create --name github-master --identity-name id-github-deploy -g $RG `
   --issuer https://token.actions.githubusercontent.com `
-  --subject repo:ObiYohan/puls-events-llmops:ref:refs/heads/master --audiences api://AzureADTokenExchange
+  --subject "repo:ObiYohan@46397445/puls-events-llmops@1471257093:ref:refs/heads/master" --audiences api://AzureADTokenExchange
 "AZURE_CLIENT_ID=$CLIENT"; "AZURE_TENANT_ID=$(az account show --query tenantId -o tsv)"; "AZURE_SUBSCRIPTION_ID=$(az account show --query id -o tsv)"
 ```
+
+Le sujet suit le format **immuable** de GitHub (`propriétaire@id/dépôt@id`), qui résiste
+au renommage du compte ou du dépôt. Avec l'ancien format (`repo:ObiYohan/puls-events-llmops:…`),
+la connexion échoue (`AADSTS700213: No matching federated identity record`). En cas de doute,
+le sujet exact attendu figure dans ce message d'erreur.
 
 ## 4. Secrets et variables GitHub (Settings → Secrets and variables → Actions)
 
