@@ -30,4 +30,5 @@ RUN useradd --create-home --uid 10001 app \
 USER app
 
 EXPOSE 8000
-CMD ["/app/.venv/bin/uvicorn", "api.main_api:app", "--host", "0.0.0.0", "--port", "8000"]
+# --no-server-header : ne pas révéler le serveur ni sa version (B7).
+CMD ["/app/.venv/bin/uvicorn", "api.main_api:app", "--host", "0.0.0.0", "--port", "8000", "--no-server-header"]

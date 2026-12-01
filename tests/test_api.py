@@ -9,6 +9,18 @@ import api.main_api as main_api
 from src.serving import ServedIndex
 
 
+@pytest.fixture(autouse=True)
+def fresh_limits(monkeypatch):
+    """Limite de débit et budget neufs pour chaque test (compteurs partagés au niveau du module)."""
+    from src.security import DailyBudget, RateLimiter
+
+    limiter = RateLimiter(max_requests=5, window_seconds=60)
+    budget = DailyBudget(limit_usd=1.0)
+    monkeypatch.setattr(main_api, "rate_limiter", limiter)
+    monkeypatch.setattr(main_api, "daily_budget", budget)
+    return limiter, budget
+
+
 @pytest.fixture
 def client(monkeypatch):
     # Sans bloc `with`, le lifespan (téléchargement du champion) n'est pas exécuté.
@@ -177,6 +189,65 @@ def test_stats_report_requests_since_startup(client, monkeypatch, fresh_stats):
     assert requests["n_requests"] == 3 and requests["n_errors"] == 0
     assert requests["tokens"] == {"embedding_tokens": 30, "prompt_tokens": 9000, "completion_tokens": 300}
     assert requests["cost_usd"] > 0 and requests["latency_ms"]["window"] == 3
+
+
+# --- Abus (B7) : limite de débit, budget journalier, en-têtes ------------------------
+
+def test_ask_is_rate_limited_per_client_before_any_paid_call(client, monkeypatch, fresh_stats, caplog):
+    calls = []
+    bot = FakeChatbot()
+    original = bot.chat
+    bot.chat = lambda query, k=None: calls.append(query) or original(query, k)
+    install(monkeypatch, chatbot=bot)
+    caplog.set_level("WARNING")
+
+    statuses = [client.post("/ask", json={"query": "Un concert ?"}).status_code for _ in range(7)]
+
+    assert statuses == [200] * 5 + [429] * 2
+    assert len(calls) == 5  # aucune requête refusée n'atteint le chatbot (donc Azure)
+    response = client.post("/ask", json={"query": "Un concert ?"})
+    assert int(response.headers["Retry-After"]) >= 1 and response.json()["detail"] == main_api.RATE_LIMITED
+    assert fresh_stats.snapshot()["rejected"] == {"rate_limit": 3}
+    assert "testclient" not in caplog.text  # l'adresse du client n'est jamais journalisée
+
+
+def test_rate_limit_uses_last_forwarded_for_address(client, monkeypatch):
+    install(monkeypatch)
+    # Le client forge la première valeur ; l'ingress Azure ajoute la vraie adresse en dernier.
+    for i in range(5):
+        headers = {"X-Forwarded-For": f"10.0.0.{i}, 203.0.113.7"}
+        assert client.post("/ask", json={"query": "Un concert ?"}, headers=headers).status_code == 200
+    blocked = client.post("/ask", json={"query": "Un concert ?"}, headers={"X-Forwarded-For": "1.2.3.4, 203.0.113.7"})
+    other = client.post("/ask", json={"query": "Un concert ?"}, headers={"X-Forwarded-For": "198.51.100.9"})
+    assert blocked.status_code == 429 and other.status_code == 200
+
+
+def test_daily_budget_stops_paid_calls(client, monkeypatch, fresh_limits, fresh_stats):
+    _, budget = fresh_limits
+    install(monkeypatch)
+    budget.add(budget.limit)  # plafond du jour atteint
+
+    response = client.post("/ask", json={"query": "Un concert ?"})
+
+    assert response.status_code == 503 and response.json()["detail"] == main_api.BUDGET_EXHAUSTED
+    assert 0 < int(response.headers["Retry-After"]) <= 86400
+    assert fresh_stats.snapshot()["rejected"] == {"daily_budget": 1}
+
+
+def test_successful_ask_is_charged_to_daily_budget(client, monkeypatch, fresh_limits):
+    _, budget = fresh_limits
+    install(monkeypatch)
+    client.post("/ask", json={"query": "Un concert ?"})
+    assert budget.spent() > 0
+    assert client.get("/stats").json()["daily_budget"] == {"limit_usd": 1.0, "spent_usd": budget.spent()}
+
+
+@pytest.mark.parametrize("path", ["/health", "/"])
+def test_security_headers_on_every_response(client, path):
+    headers = client.get(path).headers
+    assert headers["X-Content-Type-Options"] == "nosniff" and headers["X-Frame-Options"] == "DENY"
+    assert headers["Strict-Transport-Security"].startswith("max-age=")
+    assert headers["Cache-Control"] == "no-store" and headers["Referrer-Policy"] == "no-referrer"
 
 
 def test_ask_still_answers_when_query_log_fails(client, monkeypatch):

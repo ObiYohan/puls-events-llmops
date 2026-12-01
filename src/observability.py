@@ -46,6 +46,12 @@ class RequestStats:
         self._errors: Counter[str] = Counter()
         self._tokens = dict.fromkeys(TOKEN_KEYS, 0)
         self._cost = 0.0
+        self._rejected: Counter[str] = Counter()
+
+    def reject(self, reason: str) -> None:
+        """Requête refusée avant tout appel payant (limite de débit, budget du jour)."""
+        with self._lock:
+            self._rejected[reason] += 1
 
     def record(self, latency_ms: int, usage: dict[str, int] | None = None, cost_usd: float = 0.0,
                error_type: str | None = None) -> None:
@@ -70,6 +76,7 @@ class RequestStats:
                 "n_errors": n_errors,
                 "error_rate": round(n_errors / self._n_requests, 4) if self._n_requests else 0.0,
                 "errors_by_type": dict(self._errors),
+                "rejected": dict(self._rejected),
                 "latency_ms": {
                     "window": len(latencies),
                     "p50": percentile(latencies, 50),

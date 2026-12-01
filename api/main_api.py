@@ -14,6 +14,10 @@ variables pseudonymisées (thème, filtres, distances, latence, tokens, coût, o
 type d'erreur) envoyées par lots à MLflow (``src/monitoring/query_log.py``).
 ``/stats`` expose les compteurs de la réplique depuis son démarrage
 (requêtes, erreurs, latence p50/p95, tokens, coût).
+
+Abus (B7) : ``/ask`` est limité par client (429) et par un budget journalier
+global en $ (503), avant tout appel payant (``src/security.py``). En-têtes de
+sécurité HTTP sur toutes les réponses.
 """
 
 import hashlib
@@ -25,7 +29,7 @@ import time
 from contextlib import asynccontextmanager
 from typing import List, Optional
 
-from fastapi import Depends, FastAPI, HTTPException, Security
+from fastapi import Depends, FastAPI, HTTPException, Request, Security
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.security import APIKeyHeader
 from pydantic import BaseModel, Field
@@ -37,6 +41,7 @@ from src.logging_utils import setup_logging  # noqa: E402
 from src.monitoring.features import error_features, query_features  # noqa: E402
 from src.monitoring.query_log import QueryLog  # noqa: E402
 from src.observability import RequestStats, request_cost  # noqa: E402
+from src.security import DailyBudget, RateLimiter, client_ip  # noqa: E402
 from src.serving import ServedIndex, load_served_index  # noqa: E402
 
 logger = logging.getLogger("api")
@@ -50,6 +55,20 @@ chatbot_instance: EventChatbot | None = None
 served_index: ServedIndex | None = None
 query_log: QueryLog | None = None
 request_stats = RequestStats(get_params().monitoring.latency_window)
+_security = get_params().security
+rate_limiter = RateLimiter(_security.rate_limit.requests, _security.rate_limit.window_seconds)
+daily_budget = DailyBudget(_security.daily_budget_usd)
+
+RATE_LIMITED = "Trop de requêtes : réessayez dans quelques instants."
+BUDGET_EXHAUSTED = "Service momentanément indisponible : quota journalier atteint."
+SECURITY_HEADERS = {
+    "X-Content-Type-Options": "nosniff",
+    "X-Frame-Options": "DENY",
+    "Content-Security-Policy": "frame-ancestors 'none'",
+    "Referrer-Policy": "no-referrer",
+    "Strict-Transport-Security": "max-age=31536000",
+    "Cache-Control": "no-store",
+}
 
 api_key_header = APIKeyHeader(name="X-API-Key", auto_error=False)
 
@@ -100,6 +119,14 @@ app = FastAPI(
     version="2.0.0",
     lifespan=lifespan,
 )
+
+@app.middleware("http")
+async def security_headers(request: Request, call_next):
+    response = await call_next(request)
+    for name, value in SECURITY_HEADERS.items():
+        response.headers.setdefault(name, value)
+    return response
+
 
 app.add_middleware(
     CORSMiddleware,
@@ -179,7 +206,22 @@ async def health_check():
     )
 
 
-@app.post("/ask", response_model=QueryResponse, tags=["Chatbot"])
+def enforce_limits(http_request: Request) -> None:
+    """Refuse la requête avant tout appel payant : limite par client, puis budget du jour."""
+    retry_after = rate_limiter.check(client_ip(http_request, _security.rate_limit.trust_forwarded_for))
+    if retry_after is not None:
+        request_stats.reject("rate_limit")
+        logger.warning("ask_rejected", extra={"reason": "rate_limit"})  # jamais l'adresse IP
+        raise HTTPException(status_code=429, detail=RATE_LIMITED,
+                            headers={"Retry-After": str(max(int(retry_after) + 1, 1))})
+    if daily_budget.exhausted():
+        request_stats.reject("daily_budget")
+        logger.warning("ask_rejected", extra={"reason": "daily_budget", "spent_usd": daily_budget.spent()})
+        raise HTTPException(status_code=503, detail=BUDGET_EXHAUSTED,
+                            headers={"Retry-After": str(daily_budget.seconds_until_reset())})
+
+
+@app.post("/ask", response_model=QueryResponse, tags=["Chatbot"], dependencies=[Depends(enforce_limits)])
 def ask(request: QueryRequest):
     """Pose une question au chatbot (fonction synchrone : exécutée hors de la boucle d'événements)."""
     chatbot = _require_chatbot()
@@ -215,6 +257,7 @@ def ask(request: QueryRequest):
     usage = result.get("usage") or {}
     cost_usd = request_cost(usage, get_params())
     request_stats.record(latency_ms, usage=usage, cost_usd=cost_usd)
+    daily_budget.add(cost_usd)
     logger.info("ask_done", extra={
         "question_hash": question_hash,
         "question_length": len(request.query),
@@ -290,6 +333,7 @@ async def get_stats():
             "index_version": _version(),
             "embedding_model": served_index.manifest.get("embedding_model") if served_index else None,
             "requests": request_stats.snapshot(),
+            "daily_budget": {"limit_usd": daily_budget.limit, "spent_usd": daily_budget.spent()},
         }
     except Exception:
         logger.exception("stats_failed")

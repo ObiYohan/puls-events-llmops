@@ -19,6 +19,15 @@ au démarrage, l'API télécharge l'index `champion` depuis MLflow (DagsHub).
 Pour la soutenance : `--min-replicas 1` pendant la démo (évite le démarrage à froid),
 puis retour à `0`. Laisser 1 réplique en permanence coûterait ≈ 10 $/mois.
 
+Garde-fous applicatifs (`params.yaml`, section `security`) : 10 questions par minute et
+par client, et 0,50 $ de coût estimé par jour au total. Au-delà, `/ask` refuse sans
+appeler Azure OpenAI. Le pire cas reste donc borné à ≈ 15 $ par mois.
+
+**Alerte budgétaire (recommandée).** Dans le portail Azure, ouvrir **Cost Management** →
+**Budgets** → **Ajouter**, sur l'abonnement Azure for Students : budget mensuel de 10 $,
+alertes à 50 %, 80 % et 100 % du réel, envoyées à ton e-mail. Une alerte ne coupe rien,
+elle prévient. Le crédit étudiant de 100 $, lui, désactive l'abonnement une fois épuisé.
+
 ## 1. Préalables (une fois)
 
 1. Ajouter dans `.env` une clé d'administration aléatoire :

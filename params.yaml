@@ -155,6 +155,18 @@ monitoring:                    # dérive du corpus et des requêtes (Evidently)
     lecture: [conference, debat, lecture, livre, bibliotheque, mediatheque, "table ronde", colloque, dedicace, auteur, ecrivain, poesie, rencontre]
     fete: [fete, festival, marche, salon, brocante, "vide-grenier", foire, apero, soiree, celibataires, noel, carnaval, bal, degustation, repas, restaurant]
 
+security:                      # protection de /ask, qui consomme du crédit Azure (B7)
+  rate_limit:
+    requests: 10               # par client (adresse IP)...
+    window_seconds: 60         # ...sur une fenêtre glissante ; au-delà : 429 + Retry-After
+    # Derrière l'ingress Azure (Envoy), l'adresse réelle est la dernière valeur de
+    # X-Forwarded-For. À désactiver si l'API est exposée sans proxy.
+    trust_forwarded_for: true
+  # Coût estimé cumulé par jour (UTC), tous clients confondus ; au-delà : 503 jusqu'à
+  # minuit UTC. Usage normal ≈ 0,0015 $ par question : 0,50 $ ≈ 330 questions par jour,
+  # et au pire 15 $ par mois si quelqu'un épuise le plafond chaque jour.
+  daily_budget_usd: 0.50
+
 pricing:                       # $ par million de tokens (Azure, Global Standard), pour le coût des runs
   # Vérifiés le 27/11/2026 (Azure Retail Prices) sauf gpt-5-mini : tarif public
   # OpenAI, à confirmer sur la facture Azure.

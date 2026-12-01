@@ -182,6 +182,17 @@ class MonitoringParams(_Section):
         return themes
 
 
+class RateLimitParams(_Section):
+    requests: int = Field(ge=1)
+    window_seconds: float = Field(gt=0)
+    trust_forwarded_for: bool
+
+
+class SecurityParams(_Section):
+    rate_limit: RateLimitParams
+    daily_budget_usd: float = Field(gt=0)
+
+
 class ModelPrice(_Section):
     """Prix en $ par million de tokens."""
     input: float = Field(ge=0)
@@ -199,6 +210,7 @@ class Params(_Section):
     promotion: PromotionParams
     mlflow: MlflowParams
     monitoring: MonitoringParams
+    security: SecurityParams
     pricing: dict[str, ModelPrice]
 
     @model_validator(mode="after")
