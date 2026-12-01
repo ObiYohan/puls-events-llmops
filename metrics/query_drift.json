@@ -1,1 +1,1 @@
-{"environments": ["azure"], "min_queries": 20, "n_current": 0, "source": "mlflow", "status": "insufficient_data", "window_end": "2026-12-01T05:07:36+00:00", "window_start": "2026-11-24T05:07:36+00:00"}
+{"environments": ["azure"], "min_queries": 20, "n_current": 4, "operations": {"error_rate": 0.0, "errors_by_type": {}, "latency_p50_ms": 2417.0, "latency_p95_ms": 7277.5, "n_errors": 0, "n_requests": 4}, "source": "mlflow", "status": "insufficient_data", "window_end": "2026-12-01T06:59:26+00:00", "window_start": "2026-11-24T06:59:26+00:00"}

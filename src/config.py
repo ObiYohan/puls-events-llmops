@@ -168,6 +168,7 @@ class QueryDriftParams(_Section):
 class MonitoringParams(_Section):
     experiment: str = Field(min_length=1)
     drift_share: float = Field(gt=0, le=1)
+    latency_window: int = Field(ge=1)
     query_log: QueryLogParams
     query_drift: QueryDriftParams
     themes: dict[str, list[str]] = Field(min_length=1)

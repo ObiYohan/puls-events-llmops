@@ -14,6 +14,9 @@ Deux comparaisons, sans aucun texte de question (variables pseudonymisées de
    (distance de Jensen-Shannon) et part de questions hors sujet (distance au
    corpus > ``out_of_domain_distance``) ou sans résultat.
 
+S'y ajoute le **bilan d'exploitation** de la période (B6, ``operations.py``) :
+requêtes, erreurs, latence p50/p95, tokens et coût, même sous ``min_queries``.
+
 Les questions viennent des lots envoyés par l'API à MLflow (tag
 ``kind=query_log``) ou, sans MLflow, des fichiers JSONL locaux. Sous
 ``min_queries`` questions, aucun test n'est fait (« insufficient_data »).
@@ -36,6 +39,7 @@ from src.config import Params, get_params, get_secret
 from src.logging_utils import setup_logging
 from src.monitoring.drift import drift_report, log_to_mlflow, placeholder_html
 from src.monitoring.features import NO_THEME, QUERY_CATEGORICAL, QUERY_NUMERICAL, query_features
+from src.monitoring.operations import is_error, operations_summary
 from src.monitoring.query_log import ARTIFACT_DIR, ENVIRONMENT_TAG, KIND, KIND_TAG, TRACKING_URI_VAR
 from src.pipeline.utils import read_json, write_json
 
@@ -164,7 +168,9 @@ def run(params: Params | None = None, chatbot=None, now: datetime | None = None)
         source, records = "mlflow", load_mlflow_queries(params, since)
     else:
         source, records = "local", load_local_queries(paths.query_log_dir)
-    current = recent_queries(records, params, now)
+    window = recent_queries(records, params, now)
+    # Dérive : questions abouties seulement ; le bilan d'exploitation compte aussi les erreurs.
+    current = window[~is_error(window)].reset_index(drop=True) if not window.empty else window
 
     metrics: dict[str, Any] = {
         "window_start": since.isoformat(timespec="seconds"),
@@ -172,6 +178,7 @@ def run(params: Params | None = None, chatbot=None, now: datetime | None = None)
         "environments": settings.environments,
         "source": source,
         "n_current": len(current),
+        "operations": operations_summary(window),
     }
     if len(current) < settings.min_queries:
         metrics |= {"status": "insufficient_data", "min_queries": settings.min_queries}

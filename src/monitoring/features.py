@@ -88,12 +88,38 @@ def event_features(event: dict[str, Any], snapshot_date: str, themes: dict[str, 
     }
 
 
-def query_features(query: str, result: dict[str, Any], themes: dict[str, list[str]],
+STATUS_OK = "ok"
+STATUS_ERROR = "error"
+TOKEN_KEYS = ("embedding_tokens", "prompt_tokens", "completion_tokens")
+
+
+def _base_features(query: str, themes: dict[str, list[str]], latency_ms: int | None,
+                   index_version: str | None) -> dict[str, Any]:
+    return {
+        "timestamp": datetime.now(UTC).isoformat(timespec="seconds"),
+        "theme": theme_of(query, themes),
+        "question_length": len(query),
+        "n_words": len(query.split()),
+        "latency_ms": latency_ms,
+        "index_version": index_version,
+    }
+
+
+def error_features(query: str, error_type: str, themes: dict[str, list[str]],
                    latency_ms: int | None = None, index_version: str | None = None) -> dict[str, Any]:
+    """Variables d'une requête en erreur (B6) : type d'exception, jamais le message."""
+    return _base_features(query, themes, latency_ms, index_version) | {
+        "status": STATUS_ERROR, "error_type": error_type,
+    }
+
+
+def query_features(query: str, result: dict[str, Any], themes: dict[str, list[str]],
+                   latency_ms: int | None = None, index_version: str | None = None,
+                   cost_usd: float | None = None) -> dict[str, Any]:
     """Variables pseudonymisées d'une question et de sa recherche (jamais le texte).
 
     ``result`` : sortie de ``EventChatbot.retrieve`` ou ``chat`` (sources,
-    distances, filtres, distance au plus proche chunk du corpus).
+    distances, filtres, distance au plus proche chunk du corpus, tokens).
     """
     sources: pd.DataFrame = result["sources"]
     distances = list(result["distances"])
@@ -103,17 +129,15 @@ def query_features(query: str, result: dict[str, Any], themes: dict[str, list[st
     if not sources.empty and "location_department" in sources.columns:
         top_department = sources.iloc[0]["location_department"] or NONE
     corpus_distance = result.get("corpus_distance")
-    return {
-        "timestamp": datetime.now(UTC).isoformat(timespec="seconds"),
-        "theme": theme_of(query, themes),
+    usage = result.get("usage") or {}
+    return _base_features(query, themes, latency_ms, index_version) | {
+        "status": STATUS_OK,
         "location_filter": location["type"] if location else NONE,
         "month_filter": "oui" if filters.get("temporal") else "non",
-        "question_length": len(query),
-        "n_words": len(query.split()),
         "n_results": int(sources["uid"].nunique()) if not sources.empty else 0,
         "top_distance": round(float(min(distances)), 4) if distances else None,
         "corpus_distance": None if corpus_distance is None else round(float(corpus_distance), 4),
         "top_department": str(top_department),
-        "latency_ms": latency_ms,
-        "index_version": index_version,
+        **{key: int(usage.get(key, 0)) for key in TOKEN_KEYS},
+        "cost_usd": cost_usd,
     }

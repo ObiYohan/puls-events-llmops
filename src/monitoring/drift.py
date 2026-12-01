@@ -8,6 +8,7 @@ Dérive globale si la part des colonnes en dérive atteint ``monitoring.drift_sh
 import html
 import logging
 import os
+import re
 import warnings
 from pathlib import Path
 from typing import Any
@@ -89,6 +90,19 @@ def placeholder_html(path: Path, title: str, message: str) -> None:
     )
 
 
+def numeric_metrics(metrics: dict[str, Any], prefix: str = "") -> dict[str, float]:
+    """Valeurs numériques (booléens compris), dictionnaires imbriqués aplatis :
+    ``{"operations": {"latency_p95_ms": 900}}`` → ``{"operations.latency_p95_ms": 900.0}``."""
+    flat: dict[str, float] = {}
+    for key, value in metrics.items():
+        name = prefix + re.sub(r"[^\w\-. /]", "_", str(key), flags=re.ASCII)  # caractères admis par MLflow
+        if isinstance(value, dict):
+            flat |= numeric_metrics(value, f"{name}.")
+        elif isinstance(value, (int, float)) and value is not None:
+            flat[name] = float(value)
+    return flat
+
+
 def log_to_mlflow(params: Params, run_name: str, kind: str, metrics: dict[str, Any],
                   artifacts: list[Path]) -> str | None:
     """Run MLflow dans l'expérience de surveillance ; ``None`` si MLflow n'est pas configuré
@@ -100,10 +114,8 @@ def log_to_mlflow(params: Params, run_name: str, kind: str, metrics: dict[str, A
 
         mlflow.set_tracking_uri(os.environ[TRACKING_URI_VAR])
         mlflow.set_experiment(params.monitoring.experiment)
-        numeric = {k: float(v) for k, v in metrics.items() if isinstance(v, (int, float)) and not isinstance(v, bool)}
-        numeric |= {k: float(v) for k, v in metrics.items() if isinstance(v, bool)}
         with mlflow.start_run(run_name=run_name, tags={"kind": kind, "status": str(metrics.get("status"))}) as run:
-            mlflow.log_metrics(numeric)
+            mlflow.log_metrics(numeric_metrics(metrics))
             for path in artifacts:
                 if Path(path).exists():
                     mlflow.log_artifact(str(path))

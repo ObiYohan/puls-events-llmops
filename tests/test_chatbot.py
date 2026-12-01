@@ -444,6 +444,23 @@ def test_retrieve_without_candidate_skips_embedding(bot):
     assert result["filters"]["location"] == {"type": "department_prefix", "value": "05"}
 
 
+def test_chat_returns_tokens_of_this_request_only(bot):
+    from types import SimpleNamespace
+
+    bot.client = SimpleNamespace(
+        embeddings=_fake_embeddings([0.1] * DIMENSION).embeddings,
+        chat=SimpleNamespace(completions=SimpleNamespace(create=lambda **_: SimpleNamespace(
+            choices=[SimpleNamespace(message=SimpleNamespace(content="Voici un concert."))],
+            usage=SimpleNamespace(prompt_tokens=50, completion_tokens=5)))),
+    )
+    first, second = bot.chat("Un concert"), bot.chat("Un autre concert")
+
+    expected = {"embedding_tokens": 3, "prompt_tokens": 50, "completion_tokens": 5}
+    assert first["usage"] == second["usage"] == expected
+    # Le compteur cumulé (utilisé par l'évaluation) additionne toutes les requêtes.
+    assert bot.token_usage == {key: 2 * n for key, n in expected.items()}
+
+
 def test_search_relevant_events_keeps_its_signature(bot):
     bot.client = _fake_embeddings([0.1] * DIMENSION)
     chunks, distances = bot.search_relevant_events("Un concert")

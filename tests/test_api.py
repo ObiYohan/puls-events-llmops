@@ -31,7 +31,8 @@ class FakeChatbot:
         if self.fail:
             raise RuntimeError("C:/chemin/secret Azure indisponible")
         sources = pd.DataFrame({"uid": ["a"], "chunk_id": [0], "text": ["Concert"], "lastdate_end": ["2099-01-01"]})
-        return {"response": "Voici un concert.", "sources": sources, "distances": [0.12]}
+        return {"response": "Voici un concert.", "sources": sources, "distances": [0.12],
+                "usage": {"embedding_tokens": 10, "prompt_tokens": 3000, "completion_tokens": 100}}
 
 
 def install(monkeypatch, chatbot=None, served=None):
@@ -131,6 +132,51 @@ def test_ask_records_pseudonymised_features_for_drift(client, monkeypatch):
     assert features["theme"] == "musique" and features["n_results"] == 1
     assert features["top_distance"] == 0.12 and features["index_version"] == "2"
     assert features["latency_ms"] >= 0
+
+
+@pytest.fixture
+def fresh_stats(monkeypatch):
+    from src.observability import RequestStats
+
+    stats = RequestStats(window=100)
+    monkeypatch.setattr(main_api, "request_stats", stats)
+    return stats
+
+
+def test_ask_logs_tokens_and_cost(client, monkeypatch, caplog, fresh_stats):
+    install(monkeypatch)
+    caplog.set_level("INFO")
+    client.post("/ask", json={"query": "Un concert ?"})
+
+    record = next(r for r in caplog.records if r.getMessage() == "ask_done")
+    assert (record.embedding_tokens, record.prompt_tokens, record.completion_tokens) == (10, 3000, 100)
+    params = main_api.get_params()
+    assert record.cost_usd == main_api.request_cost({"embedding_tokens": 10, "prompt_tokens": 3000,
+                                                     "completion_tokens": 100}, params) > 0
+
+
+def test_ask_error_is_counted_and_logged_without_message(client, monkeypatch, fresh_stats):
+    install(monkeypatch, chatbot=FakeChatbot(fail=True))
+    log = RecordingLog()
+    monkeypatch.setattr(main_api, "query_log", log)
+
+    client.post("/ask", json={"query": "Un concert pour Jeanne ?"})
+
+    [features] = log.records
+    assert features["status"] == "error" and features["error_type"] == "RuntimeError"
+    assert "Jeanne" not in str(features) and "secret" not in str(features)
+    assert fresh_stats.snapshot()["errors_by_type"] == {"RuntimeError": 1}
+
+
+def test_stats_report_requests_since_startup(client, monkeypatch, fresh_stats):
+    install(monkeypatch)
+    for _ in range(3):
+        client.post("/ask", json={"query": "Un concert ?"})
+
+    requests = client.get("/stats").json()["requests"]
+    assert requests["n_requests"] == 3 and requests["n_errors"] == 0
+    assert requests["tokens"] == {"embedding_tokens": 30, "prompt_tokens": 9000, "completion_tokens": 300}
+    assert requests["cost_usd"] > 0 and requests["latency_ms"]["window"] == 3
 
 
 def test_ask_still_answers_when_query_log_fails(client, monkeypatch):

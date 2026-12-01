@@ -79,3 +79,20 @@ def test_render_drift_without_data():
 def test_drift_warnings_only_for_drift():
     assert summary.drift_warnings(CORPUS_DRIFT, QUERY_DRIFT) == ["Dérive des requêtes : corpus_distance, theme"]
     assert summary.drift_warnings(None, None) == []
+
+
+def test_render_operations_and_error_warning():
+    queries = QUERY_DRIFT | {"operations": {
+        "n_requests": 42, "n_errors": 2, "error_rate": 0.0476, "errors_by_type": {"RateLimitError": 2},
+        "latency_p50_ms": 2100.0, "latency_p95_ms": 7800.0, "cost_usd": 0.0601, "cost_usd_per_request": 0.00150,
+    }}
+    text = summary.render(None, None, None, get_params().evaluation.thresholds, None, queries)
+    assert "42 requête(s), erreurs 5%, latence p50 2100 ms / p95 7800 ms" in text
+    assert "coût estimé 0.0601 $ (0.00150 $ par requête)" in text and "RateLimitError × 2" in text
+    assert "API : 2 requête(s) en erreur sur 42 (5%)" in summary.drift_warnings(None, queries)
+
+
+def test_render_operations_skipped_without_traffic():
+    queries = {"status": "insufficient_data", "n_current": 0, "min_queries": 20, "operations": {"n_requests": 0}}
+    text = summary.render(None, None, None, get_params().evaluation.thresholds, None, queries)
+    assert "Exploitation" not in text

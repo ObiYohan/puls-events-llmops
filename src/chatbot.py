@@ -4,6 +4,7 @@ import faiss
 import numpy as np
 from datetime import datetime
 import re
+import threading
 import unicodedata
 import logging
 from pathlib import Path
@@ -107,20 +108,33 @@ class EventChatbot:
         })
 
         self.client = make_client()
-        # Tokens consommés depuis la création (embeddings des questions et génération).
+        # Tokens consommés depuis la création (embeddings des questions et génération),
+        # tous appels confondus. Verrou : l'API traite plusieurs requêtes en parallèle.
+        # Les tokens d'une seule requête sont renvoyés par ``chat`` (clé « usage »).
         self.token_usage = {"embedding_tokens": 0, "prompt_tokens": 0, "completion_tokens": 0}
-        
+        self._usage_lock = threading.Lock()
+
         self.system_prompt = load_system_prompt(self.params.paths.system_prompt)
 
-    def vectorize_query(self, query):
-        """Vectorise la requête utilisateur"""
+    def _count_tokens(self, usage: dict) -> None:
+        with self._usage_lock:
+            for name, n in usage.items():
+                self.token_usage[name] += n
+
+    def _embed(self, query):
+        """Embedding de la requête et tokens consommés."""
         query_res = self.client.embeddings.create(
             model=self.params.embedding.model,
             input=[query]
         )
         usage = getattr(query_res, "usage", None)
-        self.token_usage["embedding_tokens"] += int(getattr(usage, "prompt_tokens", 0) or 0)
-        return np.array([query_res.data[0].embedding], dtype=np.float32)
+        tokens = int(getattr(usage, "prompt_tokens", 0) or 0)
+        self._count_tokens({"embedding_tokens": tokens})
+        return np.array([query_res.data[0].embedding], dtype=np.float32), tokens
+
+    def vectorize_query(self, query):
+        """Vectorise la requête utilisateur"""
+        return self._embed(query)[0]
     
     def extract_temporal_filter(self, query):
         """Extrait les contraintes temporelles de la requête (accents ignorés : « decembre »)."""
@@ -354,12 +368,13 @@ class EventChatbot:
             "distances": np.array([]),
             "filters": {"temporal": temporal_filter, "location": location_filter},
             "corpus_distance": None,
+            "usage": {"embedding_tokens": 0},
         }
         if len(unique_uids) == 0:
             return result
 
         # FIX #2 : Toujours classer sémantiquement, même après filtrage
-        query_embedding = self.vectorize_query(query)
+        query_embedding, result["usage"]["embedding_tokens"] = self._embed(query)
         result["sources"], result["distances"] = self._semantic_rank(filtered_df, query_embedding, k)
         nearest, _ = self.index.search(query_embedding, 1)
         result["corpus_distance"] = float(nearest[0][0])
@@ -447,6 +462,10 @@ class EventChatbot:
         
     def generate_response(self, query, context):
         """Génère une réponse augmentée avec le modèle de génération"""
+        return self._generate(query, context)[0]
+
+    def _generate(self, query, context):
+        """Réponse et tokens consommés (entrée, sortie) par cet appel."""
         current_date = datetime.now().strftime("%d/%m/%Y")
         full_prompt = self.system_prompt.format(
             current_date=current_date,
@@ -465,9 +484,12 @@ class EventChatbot:
         )
         
         usage = getattr(response, "usage", None)
-        self.token_usage["prompt_tokens"] += int(getattr(usage, "prompt_tokens", 0) or 0)
-        self.token_usage["completion_tokens"] += int(getattr(usage, "completion_tokens", 0) or 0)
-        return response.choices[0].message.content
+        tokens = {
+            "prompt_tokens": int(getattr(usage, "prompt_tokens", 0) or 0),
+            "completion_tokens": int(getattr(usage, "completion_tokens", 0) or 0),
+        }
+        self._count_tokens(tokens)
+        return response.choices[0].message.content, tokens
     
     def chat(self, user_query, k=None):
         """Recherche les événements pertinents et génère la réponse (aucun affichage).
@@ -476,8 +498,9 @@ class EventChatbot:
         """
         retrieval = self.retrieve(user_query, k=k)
         context = self.format_context(retrieval["sources"])
-        response = self.generate_response(user_query, context)
-        return {"response": response, **retrieval}
+        response, generation_tokens = self._generate(user_query, context)
+        # Tokens de cette requête seulement (B6) : embedding + génération.
+        return {"response": response, **retrieval, "usage": retrieval["usage"] | generation_tokens}
 
     @staticmethod
     def print_answer(result, show_sources=True):

@@ -9,9 +9,11 @@ absente → endpoints protégés désactivés), CORS limité aux origines de
 ``ALLOWED_ORIGINS``, erreurs 500 génériques (le détail part dans les logs),
 question jamais journalisée en clair (hash et longueur seulement).
 
-Surveillance (B5) : chaque question réussie est réduite à des variables
-pseudonymisées (thème, filtres, distances…) envoyées par lots à MLflow
-(``src/monitoring/query_log.py``) pour la détection de dérive des requêtes.
+Surveillance (B5) et observabilité (B6) : chaque question est réduite à des
+variables pseudonymisées (thème, filtres, distances, latence, tokens, coût, ou
+type d'erreur) envoyées par lots à MLflow (``src/monitoring/query_log.py``).
+``/stats`` expose les compteurs de la réplique depuis son démarrage
+(requêtes, erreurs, latence p50/p95, tokens, coût).
 """
 
 import hashlib
@@ -32,8 +34,9 @@ sys.path.append(os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 from src.chatbot import EventChatbot  # noqa: E402
 from src.config import get_params, get_secret  # noqa: E402
 from src.logging_utils import setup_logging  # noqa: E402
-from src.monitoring.features import query_features  # noqa: E402
+from src.monitoring.features import error_features, query_features  # noqa: E402
 from src.monitoring.query_log import QueryLog  # noqa: E402
+from src.observability import RequestStats, request_cost  # noqa: E402
 from src.serving import ServedIndex, load_served_index  # noqa: E402
 
 logger = logging.getLogger("api")
@@ -46,6 +49,7 @@ GENERIC_ERROR = "Erreur interne : réessayez plus tard."
 chatbot_instance: EventChatbot | None = None
 served_index: ServedIndex | None = None
 query_log: QueryLog | None = None
+request_stats = RequestStats(get_params().monitoring.latency_window)
 
 api_key_header = APIKeyHeader(name="X-API-Key", auto_error=False)
 
@@ -196,31 +200,53 @@ def ask(request: QueryRequest):
                 )
                 for idx, (_, row) in enumerate(result["sources"].iterrows())
             ]
-    except Exception:
-        logger.exception("ask_failed", extra={"question_hash": question_hash, "index_version": _version()})
+    except Exception as exc:
+        latency_ms = round((time.perf_counter() - started) * 1000)
+        error_type = type(exc).__name__
+        logger.exception("ask_failed", extra={
+            "question_hash": question_hash, "index_version": _version(),
+            "error_type": error_type, "latency_ms": latency_ms,
+        })
+        request_stats.record(latency_ms, error_type=error_type)
+        record_error(request.query, error_type, latency_ms)
         raise HTTPException(status_code=500, detail=GENERIC_ERROR)
 
     latency_ms = round((time.perf_counter() - started) * 1000)
+    usage = result.get("usage") or {}
+    cost_usd = request_cost(usage, get_params())
+    request_stats.record(latency_ms, usage=usage, cost_usd=cost_usd)
     logger.info("ask_done", extra={
         "question_hash": question_hash,
         "question_length": len(request.query),
         "latency_ms": latency_ms,
         "n_sources": len(result["sources"]),
         "index_version": _version(),
+        **usage,
+        "cost_usd": cost_usd,
     })
-    record_query(request.query, result, latency_ms)
+    record_query(request.query, result, latency_ms, cost_usd)
     return QueryResponse(
         response=result["response"], sources=sources, query=request.query, k=request.k, index_version=_version()
     )
 
 
-def record_query(query: str, result: dict, latency_ms: int) -> None:
+def record_query(query: str, result: dict, latency_ms: int, cost_usd: float) -> None:
     """Journalise les variables pseudonymisées de la question ; ne fait jamais échouer /ask."""
     if query_log is None:
         return
     try:
-        features = query_features(query, result, get_params().monitoring.themes, latency_ms, _version())
-        query_log.record(features)
+        themes = get_params().monitoring.themes
+        query_log.record(query_features(query, result, themes, latency_ms, _version(), cost_usd))
+    except Exception:
+        logger.exception("query_log_failed")
+
+
+def record_error(query: str, error_type: str, latency_ms: int) -> None:
+    """Journalise une requête en erreur (type d'exception seulement, jamais le message)."""
+    if query_log is None:
+        return
+    try:
+        query_log.record(error_features(query, error_type, get_params().monitoring.themes, latency_ms, _version()))
     except Exception:
         logger.exception("query_log_failed")
 
@@ -252,7 +278,8 @@ def reload_index(api_key: str = Depends(verify_api_key)):
 
 @app.get("/stats", tags=["System"])
 async def get_stats():
-    """Statistiques de l'index servi."""
+    """Index servi et activité de cette réplique depuis son démarrage (requêtes,
+    erreurs, latence p50/p95, tokens, coût estimé). Mise en veille = remise à zéro."""
     chatbot = _require_chatbot()
     try:
         return {
@@ -262,6 +289,7 @@ async def get_stats():
             "embedding_dimension": chatbot.index.d,
             "index_version": _version(),
             "embedding_model": served_index.manifest.get("embedding_model") if served_index else None,
+            "requests": request_stats.snapshot(),
         }
     except Exception:
         logger.exception("stats_failed")

@@ -126,6 +126,7 @@ monitoring:                    # dérive du corpus et des requêtes (Evidently)
   # Dérive globale si au moins cette part des colonnes dérive. Tests par colonne :
   # choix par défaut d'Evidently (K-S / chi² sous 1 000 lignes, sinon Wasserstein / Jensen-Shannon).
   drift_share: 0.5
+  latency_window: 1000         # /stats : percentiles de latence sur les N dernières requêtes
   query_log:                   # questions reçues par l'API (variables pseudonymisées, jamais le texte)
     flush_every: 20            # envoi d'un lot à MLflow toutes les N questions (et à l'arrêt de l'API)
     max_buffer: 1000           # au-delà (MLflow injoignable), les plus anciennes sont abandonnées

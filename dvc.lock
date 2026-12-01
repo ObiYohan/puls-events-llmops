@@ -179,8 +179,8 @@ stages:
       nfiles: 3
     - path: src/chatbot.py
       hash: md5
-      md5: d48507f3dbf12371b3bd74ceb9330d15
-      size: 24315
+      md5: f632ebdc64a331ecea7b43c53e519a80
+      size: 25300
     - path: src/llm.py
       hash: md5
       md5: af8084b7c947fcad5670f7883a34b1b2
@@ -292,12 +292,12 @@ stages:
       size: 4288
     - path: src/monitoring/drift.py
       hash: md5
-      md5: d38257767815d4016cbd7b9b33f91548
-      size: 4934
+      md5: 4b8c2f3c99e643964f78e61bd1077edc
+      size: 5417
     - path: src/monitoring/features.py
       hash: md5
-      md5: 9ad28859f2e70cb5ce25b18bcbd6db69
-      size: 5272
+      md5: 23870bd64b559dcb1cab4f375b8bbc88
+      size: 6242
     params:
       params.yaml:
         monitoring.drift_share: 0.5
@@ -478,7 +478,7 @@ stages:
     outs:
     - path: data/monitoring/corpus_drift.html
       hash: md5
-      md5: 602931273ce3cec1f97a456c2af05410
+      md5: 32966e7f032aa599803c8101e3aa8d35
       size: 4047451
     - path: data/monitoring/corpus_reference.json
       hash: md5
@@ -502,20 +502,28 @@ stages:
       nfiles: 3
     - path: src/chatbot.py
       hash: md5
-      md5: d48507f3dbf12371b3bd74ceb9330d15
-      size: 24315
+      md5: f632ebdc64a331ecea7b43c53e519a80
+      size: 25300
     - path: src/monitoring/drift.py
       hash: md5
-      md5: d38257767815d4016cbd7b9b33f91548
-      size: 4934
+      md5: 4b8c2f3c99e643964f78e61bd1077edc
+      size: 5417
     - path: src/monitoring/features.py
       hash: md5
-      md5: 9ad28859f2e70cb5ce25b18bcbd6db69
-      size: 5272
+      md5: 23870bd64b559dcb1cab4f375b8bbc88
+      size: 6242
+    - path: src/monitoring/operations.py
+      hash: md5
+      md5: 86dd73512777459300fe367466a2c857
+      size: 2068
     - path: src/monitoring/query_drift.py
       hash: md5
-      md5: f6b34385927cb0554cc48929520f4e72
-      size: 9417
+      md5: 822d4fe26e0061ab46545767220bff08
+      size: 9888
+    - path: src/observability.py
+      hash: md5
+      md5: ee045ccd050696e3242e814c4f2ce3bd
+      size: 3354
     - path: tests/eval/reference_set.json
       hash: md5
       md5: bb2174d33f3d73307088d0a70b5a3668
@@ -525,6 +533,7 @@ stages:
         monitoring:
           experiment: puls-events-monitoring
           drift_share: 0.5
+          latency_window: 1000
           query_log:
             flush_every: 20
             max_buffer: 1000
@@ -714,9 +723,9 @@ stages:
     outs:
     - path: data/monitoring/query_drift.html
       hash: md5
-      md5: 03b8e9da441c2e869a071cd7563c4161
+      md5: 062092b3c95f2eafcc0cb8f58d08de15
       size: 191
     - path: metrics/query_drift.json
       hash: md5
-      md5: 8347288a0a4452d64eab783c4667829e
-      size: 201
+      md5: 90e0a12914730e146d323ca2b67f8563
+      size: 342

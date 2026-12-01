@@ -93,16 +93,37 @@ def render_drift(corpus: dict | None, queries: dict | None) -> list[str]:
             if queries.get("under_served_themes"):
                 lines.append(f"- Thèmes très demandés mais rares dans le corpus : {', '.join(queries['under_served_themes'])}")
         lines.append("")
+        lines += render_operations(queries.get("operations"))
     return lines
 
 
+def render_operations(ops: dict | None) -> list[str]:
+    """Bilan d'exploitation de l'API sur la fenêtre de la dérive (B6)."""
+    if not ops or not ops.get("n_requests"):
+        return []
+    text = (
+        f"**Exploitation de l'API** : {ops['n_requests']} requête(s), erreurs {ops['error_rate']:.0%}, "
+        f"latence p50 {ops['latency_p50_ms']:.0f} ms / p95 {ops['latency_p95_ms']:.0f} ms"
+    )
+    if "cost_usd" in ops:
+        text += f", coût estimé {ops['cost_usd']:.4f} $ ({ops['cost_usd_per_request']:.5f} $ par requête)"
+    lines = [text + "."]
+    if ops.get("errors_by_type"):
+        lines.append("- Erreurs : " + ", ".join(f"{name} × {n}" for name, n in ops["errors_by_type"].items()))
+    return lines + [""]
+
+
 def drift_warnings(corpus: dict | None, queries: dict | None) -> list[str]:
-    """Avertissements GitHub : une dérive n'arrête pas le pipeline, mais elle doit se voir."""
-    return [
+    """Avertissements GitHub : une dérive ou des erreurs n'arrêtent pas le pipeline, mais doivent se voir."""
+    warnings = [
         f"Dérive {label} : {', '.join(metrics['drifted_columns'])}"
         for label, metrics in (("du corpus", corpus), ("des requêtes", queries))
         if metrics and metrics["status"] == "drift"
     ]
+    ops = (queries or {}).get("operations") or {}
+    if ops.get("n_errors"):
+        warnings.append(f"API : {ops['n_errors']} requête(s) en erreur sur {ops['n_requests']} ({ops['error_rate']:.0%})")
+    return warnings
 
 
 def run() -> str:

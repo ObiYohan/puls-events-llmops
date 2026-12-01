@@ -13,8 +13,9 @@ from mlflow import MlflowClient
 
 from src.config import PROJECT_ROOT
 from src.monitoring import corpus_drift, query_drift
-from src.monitoring.drift import drift_report, summarize
-from src.monitoring.features import NO_THEME, event_features, query_features, theme_of
+from src.monitoring.drift import drift_report, numeric_metrics, summarize
+from src.monitoring.features import NO_THEME, error_features, event_features, query_features, theme_of
+from src.monitoring.operations import operations_summary
 from src.monitoring.query_log import ENVIRONMENT_TAG, KIND, KIND_TAG, QueryLog, environment, upload_batch
 from src.pipeline.utils import read_json, write_json
 
@@ -73,14 +74,24 @@ def retrieval(n=2, department="Var", corpus_distance=0.8):
 
 def test_query_features_never_contain_the_question():
     secret = "Concert de jazz pour Jeanne Dupont, 06 12 34 56 78"
-    features = query_features(secret, retrieval(), THEMES, latency_ms=1200, index_version="3")
+    result = retrieval() | {"usage": {"embedding_tokens": 12, "prompt_tokens": 3000, "completion_tokens": 150}}
+    features = query_features(secret, result, THEMES, latency_ms=1200, index_version="3", cost_usd=0.00144)
 
     assert "Jeanne" not in json.dumps(features) and "06 12" not in json.dumps(features)
     assert features | {"timestamp": None} == {
-        "timestamp": None, "theme": "musique", "location_filter": "city", "month_filter": "oui",
+        "timestamp": None, "status": "ok", "theme": "musique", "location_filter": "city", "month_filter": "oui",
         "question_length": len(secret), "n_words": 11, "n_results": 2, "top_distance": 0.8,
         "corpus_distance": 0.8, "top_department": "Var", "latency_ms": 1200, "index_version": "3",
+        "embedding_tokens": 12, "prompt_tokens": 3000, "completion_tokens": 150, "cost_usd": 0.00144,
     }
+
+
+def test_error_features_keep_only_the_exception_type():
+    features = error_features("Concert pour Jeanne Dupont", "APITimeoutError", THEMES, latency_ms=30000)
+    assert "Jeanne" not in json.dumps(features)
+    assert features["status"] == "error" and features["error_type"] == "APITimeoutError"
+    assert features["theme"] == "musique" and features["latency_ms"] == 30000
+    assert "n_results" not in features
 
 
 def test_query_features_without_result():
@@ -356,3 +367,50 @@ def test_theme_gap_lists_under_served_themes():
     gap = query_drift.theme_gap(queries, {"musique": 0.2, "nature": 0.3, "emploi": 0.5})
     assert gap["under_served_themes"] == ["musique"]  # 60 % des questions, 20 % du corpus
     assert 0 < gap["theme_distance"] < 1
+
+
+# --- Observabilité (B6) : bilan d'exploitation --------------------------------------
+
+def test_numeric_metrics_flattens_and_sanitizes_for_mlflow():
+    metrics = {"status": "ok", "n_current": 3, "dataset_drift": False, "drifted_columns": ["x"],
+               "operations": {"latency_p95_ms": 900.0, "errors_by_type": {"Erreur réseau": 2}, "cost_usd": None}}
+    assert numeric_metrics(metrics) == {
+        "n_current": 3.0, "dataset_drift": 0.0, "operations.latency_p95_ms": 900.0,
+        "operations.errors_by_type.Erreur r_seau": 2.0,
+    }
+
+
+def test_operations_summary_counts_errors_latency_tokens_and_cost():
+    ok = [record(i, latency_ms=1000 * (i + 1), status="ok", embedding_tokens=10, prompt_tokens=3000,
+                 completion_tokens=100, cost_usd=0.0014) for i in range(4)]
+    errors = [{"timestamp": "2026-12-01T05:00:00+00:00", "status": "error", "error_type": "APITimeoutError",
+               "latency_ms": 30000}]
+    summary = operations_summary(pd.DataFrame(ok + errors))
+
+    assert summary["n_requests"] == 5 and summary["n_errors"] == 1 and summary["error_rate"] == 0.2
+    assert summary["errors_by_type"] == {"APITimeoutError": 1}
+    assert summary["latency_p50_ms"] == 3000.0 and summary["latency_p95_ms"] > 4000
+    assert summary["tokens"] == {"embedding_tokens": 40, "prompt_tokens": 12000, "completion_tokens": 400}
+    assert summary["cost_usd"] == 0.0056 and summary["cost_usd_per_request"] == 0.0014
+
+
+def test_operations_summary_handles_batches_without_tokens():
+    # Lots envoyés avant l'étape B6 : ni statut, ni tokens.
+    summary = operations_summary(pd.DataFrame([record(i) for i in range(3)]))
+    assert summary["n_requests"] == 3 and summary["n_errors"] == 0 and "cost_usd" not in summary
+    assert operations_summary(pd.DataFrame()) == {"n_requests": 0}
+
+
+def test_query_drift_excludes_errors_from_drift_but_reports_them(isolated_params):
+    params = local_params(isolated_params, min_queries=5)
+    when = NOW - timedelta(hours=1)
+    queries = [record(i, when=when, status="ok", cost_usd=0.001) for i in range(4)]
+    queries += [{"timestamp": when.isoformat(), "status": "error", "error_type": "RateLimitError",
+                 "latency_ms": 500, "question_length": 20, "n_words": 4, "theme": "autre"}] * 3
+    write_local_queries(params, queries)
+
+    metrics = query_drift.run(params, chatbot=FakeChatbot(), now=NOW)
+
+    assert metrics["status"] == "insufficient_data" and metrics["n_current"] == 4  # erreurs exclues
+    assert metrics["operations"]["n_requests"] == 7 and metrics["operations"]["n_errors"] == 3
+    assert metrics["operations"]["errors_by_type"] == {"RateLimitError": 3}

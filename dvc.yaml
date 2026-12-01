@@ -118,6 +118,8 @@ stages:
       - src/monitoring/query_drift.py
       - src/monitoring/drift.py
       - src/monitoring/features.py
+      - src/monitoring/operations.py
+      - src/observability.py
       - src/chatbot.py
       - ${paths.index_dir}
       - ${paths.reference_set}
