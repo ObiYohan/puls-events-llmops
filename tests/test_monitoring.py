@@ -115,11 +115,14 @@ def record(i=0, when=None, **overrides):
             "index_version": "3"} | overrides
 
 
-def test_environment_detects_azure_container_apps(monkeypatch):
-    monkeypatch.delenv("CONTAINER_APP_NAME", raising=False)
+def test_environment_is_declared_explicitly(monkeypatch):
+    monkeypatch.delenv("APP_ENVIRONMENT", raising=False)
+    monkeypatch.setenv("CONTAINER_APP_NAME", "puls-events-api")  # pas un indicateur fiable
     assert environment() == "local"
-    monkeypatch.setenv("CONTAINER_APP_NAME", "puls-events-api")
+    monkeypatch.setenv("APP_ENVIRONMENT", " Azure ")
     assert environment() == "azure"
+    monkeypatch.setenv("APP_ENVIRONMENT", "")
+    assert environment() == "local"
 
 
 def test_query_log_writes_local_jsonl_without_mlflow(isolated_params):
@@ -134,7 +137,7 @@ def test_query_log_writes_local_jsonl_without_mlflow(isolated_params):
 
 
 def test_upload_batch_creates_tagged_run_with_jsonl_artifact(monitoring_experiment, isolated_params, monkeypatch):
-    monkeypatch.setenv("CONTAINER_APP_NAME", "puls-events-api")
+    monkeypatch.setenv("APP_ENVIRONMENT", "azure")
     run_id = upload_batch([record(1), record(2)], isolated_params)
 
     run = monitoring_experiment.get_run(run_id)

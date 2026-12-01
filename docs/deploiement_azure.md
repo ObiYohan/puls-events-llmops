@@ -53,6 +53,7 @@ az containerapp create -n $APP -g $RG --environment $ENVN --image $IMG `
   --env-vars "AZURE_OPENAI_ENDPOINT=$($e.AZURE_OPENAI_ENDPOINT)" "AZURE_OPENAI_API_KEY=secretref:azure-openai-key" `
              "MLFLOW_TRACKING_URI=$($e.MLFLOW_TRACKING_URI)" "MLFLOW_TRACKING_USERNAME=$($e.MLFLOW_TRACKING_USERNAME)" `
              "MLFLOW_TRACKING_PASSWORD=secretref:mlflow-password" "ADMIN_API_KEY=secretref:admin-key" `
+             "APP_ENVIRONMENT=azure" `
   --query properties.configuration.ingress.fqdn -o tsv
 ```
 
@@ -105,5 +106,10 @@ az containerapp logs show -n $APP -g $RG --tail 20
 (`--logs-destination none`). L'API envoie donc elle-même les variables pseudonymisées
 des questions (ni texte, ni hash) dans MLflow : expérience `puls-events-monitoring`, runs
 `queries-<date>` avec le tag `environment=azure`. Un lot part toutes les 20 questions et
-à la mise en veille du conteneur. Aucun réglage Azure n'est nécessaire : `CONTAINER_APP_NAME`,
-défini par Container Apps, distingue ces questions de celles d'une API lancée en local.
+à la mise en veille du conteneur. Le tag vient de la variable `APP_ENVIRONMENT=azure` de la
+Container App (sans elle : `local`, et l'analyse de dérive ignore ces questions). Container Apps
+ne fournit pas de variable fiable pour détecter l'environnement. Pour une application déjà créée :
+
+```powershell
+az containerapp update -n $APP -g $RG --set-env-vars "APP_ENVIRONMENT=azure"
+```

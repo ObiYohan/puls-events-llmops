@@ -5,7 +5,8 @@ Chaque question est réduite à des variables pseudonymisées
 
 - ajoutés à un fichier JSONL local par jour (``paths.query_log_dir``) ;
 - envoyés par lots à MLflow (expérience ``monitoring.experiment``, un run par
-  lot, tag ``kind=query_log``) si ``MLFLOW_TRACKING_URI`` est définie : les
+  lot, tags ``kind=query_log`` et ``environment`` = ``APP_ENVIRONMENT``) si
+  ``MLFLOW_TRACKING_URI`` est définie : les
   journaux d'Azure Container Apps ne sont pas conservés (``--logs-destination
   none``) et le disque du conteneur disparaît à la mise en veille.
 
@@ -33,13 +34,15 @@ KIND_TAG = "kind"
 KIND = "query_log"
 ENVIRONMENT_TAG = "environment"
 ARTIFACT_DIR = "queries"
-# Variable définie par Azure Container Apps dans chaque conteneur.
-AZURE_MARKER_VAR = "CONTAINER_APP_NAME"
+# Environnement d'exécution, déclaré explicitement (« azure » sur la Container App).
+# Azure Container Apps ne fournit pas de variable fiable pour le détecter.
+ENVIRONMENT_VAR = "APP_ENVIRONMENT"
+DEFAULT_ENVIRONMENT = "local"
 
 
 def environment() -> str:
-    """« azure » dans Azure Container Apps, « local » ailleurs (poste de développement)."""
-    return "azure" if os.environ.get(AZURE_MARKER_VAR) else "local"
+    """Valeur de ``APP_ENVIRONMENT`` (« azure » en production), « local » par défaut."""
+    return os.environ.get(ENVIRONMENT_VAR, "").strip().lower() or DEFAULT_ENVIRONMENT
 
 
 class QueryLog:
