@@ -1,1 +1,1 @@
-{"chunk_tokens_max": 507, "chunk_tokens_mean": 177.6, "chunk_tokens_total": 235858, "n_chunks": 1328, "n_events": 1216, "n_events_without_chunk": 0, "n_split_events": 49}
+{"chunk_tokens_max": 507, "chunk_tokens_mean": 180.4, "chunk_tokens_total": 198754, "n_chunks": 1102, "n_events": 997, "n_events_without_chunk": 0, "n_split_events": 45}

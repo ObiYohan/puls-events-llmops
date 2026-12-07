@@ -1,1 +1,1 @@
-{"compared_to_champion": true, "new_version": "3", "previous_champion": "2", "promote": true, "reasons": ["au moins aussi bon que le champion (tolérance 0.05)"], "registered_model": "puls-events-rag", "run_id": "be6477f4f03e44fcb9f7d5a56e527242"}
+{"compared_to_champion": true, "new_version": "4", "previous_champion": "3", "promote": true, "reasons": ["au moins aussi bon que le champion (tolérance 0.05)"], "registered_model": "puls-events-rag", "run_id": "cb3218fb1a7d4eb29364f6a9bb540edf"}
